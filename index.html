@@ -477,6 +477,7 @@
     let expandedMap = loadExpandedMap();
     const signedUrlCache = new Map();
     const saveTimers = new Map();
+    const triedThumbIds = new Set();
 
     let connectMode = false;
     let connectSourceId = null;
@@ -790,8 +791,13 @@
       // 1. Con Supabase: usar la Edge Function link-preview (sin CORS y cachea miniatura en Storage)
       if (sb) {
         try {
+          const { data: { session } } = await sb.auth.getSession();
+          const headers = session && session.access_token
+            ? { Authorization: 'Bearer ' + session.access_token }
+            : undefined;
           const { data, error } = await sb.functions.invoke('link-preview', {
-            body: { url, boardId: BOARD_ID }
+            body: { url, boardId: BOARD_ID },
+            headers
           });
           if (!error && data && data.ok) {
             return {
@@ -800,6 +806,7 @@
               thumbPath: data.storagePath || null
             };
           }
+          if (error) console.warn('Edge Function link-preview error:', error);
         } catch (e) {
           console.warn('Edge Function link-preview falló, usando fallback:', e);
         }
@@ -830,11 +837,12 @@
       return { title: '', thumbUrl: null, thumbPath: null };
     }
 
-    async function enrichLinkWithThumbnail(categoryId, itemId, refId, customLabelProvided) {
+    async function enrichLinkWithThumbnail(categoryId, itemId, refId, customLabelProvided, silent = false) {
       const item = items.find(i => i.id === itemId);
       const ref = item && (item.refs || []).find(r => r.id === refId);
       if (!item || !ref) return;
 
+      triedThumbIds.add(refId);
       ref.loadingThumb = true;
       renderAll();
       refreshFocusIfOpen();
@@ -858,16 +866,36 @@
         freshRef.label = preview.title.slice(0, 72);
       }
 
-      await persistItem(freshItem);
+      if (preview.thumbPath || preview.thumbUrl || (!customLabelProvided && preview.title)) {
+        await persistItem(freshItem);
+      }
       renderAll();
       if (focusedCategoryId === categoryId) {
         const cat = categories.find(c => c.id === categoryId);
         if (cat) renderFocusModal(cat);
       }
-      if (preview.thumbPath || preview.thumbUrl) {
-        showToast('Miniatura cargada');
-      } else {
-        showToast('Link guardado (este sitio no expone miniatura pública)');
+      if (!silent) {
+        if (preview.thumbPath || preview.thumbUrl) {
+          showToast('Miniatura cargada');
+        } else {
+          showToast('Link guardado (este sitio no expone miniatura pública)');
+        }
+      }
+    }
+
+    async function backfillMissingLinkThumbnails() {
+      const pending = [];
+      items.forEach(it => {
+        (it.refs || []).forEach(r => {
+          if (r.type === 'link' && !r.thumbPath && !r.thumbUrl && !triedThumbIds.has(r.id)) {
+            const plat = detectPlatform(r.url);
+            const hasCustomLabel = Boolean(r.label && r.label !== plat.name);
+            pending.push({ catId: it.category_id, itemId: it.id, refId: r.id, hasCustomLabel });
+          }
+        });
+      });
+      for (const task of pending) {
+        await enrichLinkWithThumbnail(task.catId, task.itemId, task.refId, task.hasCustomLabel, true);
       }
     }
 
@@ -1070,6 +1098,7 @@
       await ensureSignedUrls(collectAllStoragePaths());
       renderAll();
       subscribeRealtime();
+      backfillMissingLinkThumbnails();
     }
 
     function isFieldCurrentlyFocused(fieldKey) {
