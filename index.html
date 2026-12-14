@@ -1,0 +1,1726 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mapa de Situaciones y Referencias</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="./config.js"></script>
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --card: #ffffff;
+      --fg: #111827;
+      --muted: #6b7280;
+      --border: #e2e6ee;
+      --secondary: #f1f3f7;
+      --primary: #2563eb;
+      --primary-fg: #ffffff;
+      --accent: #eff6ff;
+      --danger: #dc2626;
+      --success: #16a34a;
+      --warning: #d97706;
+      --link: #2563eb;
+      --dot: rgba(100, 116, 139, 0.24);
+      --c1: #2563eb;
+      --c2: #7c3aed;
+      --c3: #db2777;
+      --c4: #0d9488;
+      --c5: #d97706;
+    }
+
+    html.dark {
+      --bg: #0f1117;
+      --card: #171a23;
+      --fg: #f3f4f6;
+      --muted: #9ca3af;
+      --border: #2a2f3d;
+      --secondary: #202533;
+      --primary: #3b82f6;
+      --primary-fg: #ffffff;
+      --accent: #172554;
+      --danger: #f87171;
+      --success: #4ade80;
+      --warning: #fbbf24;
+      --link: #60a5fa;
+      --dot: rgba(148, 163, 184, 0.2);
+      --c1: #3b82f6;
+      --c2: #a78bfa;
+      --c3: #f472b6;
+      --c4: #2dd4bf;
+      --c5: #fbbf24;
+    }
+
+    body {
+      background-color: var(--bg);
+      color: var(--fg);
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    .canvas-grid {
+      background-image: radial-gradient(var(--dot) 1px, transparent 1px);
+      background-size: 22px 22px;
+    }
+
+    .node-card {
+      background-color: var(--card);
+      border-color: var(--border);
+      transition: box-shadow 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+    }
+
+    .node-card.dragging {
+      box-shadow: 0 18px 36px -10px rgba(0, 0, 0, 0.35);
+      z-index: 40 !important;
+      user-select: none;
+    }
+
+    .node-card.dimmed {
+      opacity: 0.35;
+    }
+
+    .edge-group .edge-delete {
+      opacity: 0;
+      transition: opacity 0.15s ease;
+    }
+
+    .edge-group:hover .edge-delete {
+      opacity: 1;
+    }
+
+    .cell-textarea, .cell-input {
+      background: transparent;
+      color: var(--fg);
+      width: 100%;
+      outline: none;
+    }
+
+    .cell-textarea {
+      resize: none;
+      overflow: hidden;
+      line-height: 1.45;
+    }
+
+    .cell-textarea:focus, .cell-input:focus {
+      background: color-mix(in srgb, var(--primary) 11%, transparent);
+      border-radius: 6px;
+    }
+
+    .drop-active {
+      outline: 2px dashed var(--primary);
+      outline-offset: -2px;
+      background: color-mix(in srgb, var(--primary) 8%, transparent);
+      border-radius: 8px;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col m-0 p-0 antialiased">
+
+  <!-- ==================== PANTALLA DE LOGIN ==================== -->
+  <div id="authScreen" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4" style="background: var(--bg);">
+    <div class="w-full max-w-sm rounded-2xl border p-6 shadow-xl space-y-5" style="background: var(--card); border-color: var(--border);">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl flex items-center justify-center font-bold text-base shrink-0" style="background: var(--primary); color: var(--primary-fg);">
+          ✦
+        </div>
+        <div>
+          <h1 id="authTitle" class="text-base font-semibold leading-tight">Mapa de Equipo</h1>
+          <p class="text-xs" style="color: var(--muted);">Acceso privado para integrantes del equipo</p>
+        </div>
+      </div>
+
+      <form id="loginForm" class="space-y-3">
+        <div>
+          <label class="block text-xs mb-1" style="color: var(--muted);">Email</label>
+          <input id="loginEmail" type="email" required autocomplete="email" placeholder="nombre@ejemplo.com"
+            class="w-full text-sm px-3 py-2 rounded-lg border outline-none"
+            style="background: var(--bg); border-color: var(--border); color: var(--fg);" />
+        </div>
+        <div>
+          <label class="block text-xs mb-1" style="color: var(--muted);">Contraseña</label>
+          <input id="loginPassword" type="password" required autocomplete="current-password" placeholder="••••••••"
+            class="w-full text-sm px-3 py-2 rounded-lg border outline-none"
+            style="background: var(--bg); border-color: var(--border); color: var(--fg);" />
+        </div>
+        <p id="loginError" class="hidden text-xs font-medium" style="color: var(--danger);"></p>
+        <button id="btnLoginSubmit" type="submit"
+          class="w-full py-2.5 rounded-lg text-sm font-medium cursor-pointer hover:opacity-95 transition"
+          style="background: var(--primary); color: var(--primary-fg);">
+          Entrar al tablero
+        </button>
+      </form>
+
+      <p class="text-xs leading-relaxed" style="color: var(--muted);">
+        Si todavía no tenés usuario, pedile a quien administra el proyecto que te cree una cuenta en <strong>Supabase → Authentication → Users</strong>.
+      </p>
+    </div>
+  </div>
+
+  <!-- ==================== APLICACIÓN PRINCIPAL ==================== -->
+  <div id="appShell" class="hidden flex-1 flex flex-col min-h-screen">
+
+    <!-- Barra superior -->
+    <header class="border-b px-3 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 sticky top-0 z-40" style="background: var(--card); border-color: var(--border);">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-7 h-7 rounded-lg flex items-center justify-center font-bold text-sm shrink-0" style="background: var(--primary); color: var(--primary-fg);">
+          ✦
+        </div>
+        <div class="min-w-0">
+          <h1 id="appTitle" class="text-sm font-semibold leading-tight truncate">Mapa de Situaciones y Referencias</h1>
+          <div class="flex items-center gap-2 text-xs" style="color: var(--muted);">
+            <span id="syncDot" class="inline-block w-2 h-2 rounded-full" style="background: var(--warning);"></span>
+            <span id="syncText" class="truncate">Iniciando...</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Controles -->
+      <div class="flex flex-wrap items-center gap-1.5">
+        <div class="relative">
+          <input id="searchInput" type="search" placeholder="Buscar..."
+            class="text-xs pl-2.5 pr-2 py-1.5 rounded-md border outline-none w-32 sm:w-44"
+            style="background: var(--bg); border-color: var(--border); color: var(--fg);" />
+        </div>
+
+        <button id="btnAddNode" class="px-2.5 py-1.5 rounded-md text-xs font-medium hover:opacity-90 cursor-pointer flex items-center gap-1"
+          style="background: var(--primary); color: var(--primary-fg);">
+          <span>+</span> Categoría
+        </button>
+
+        <button id="btnConnectMode" class="px-2.5 py-1.5 rounded-md text-xs font-medium border hover:opacity-90 cursor-pointer flex items-center gap-1"
+          style="background: var(--secondary); border-color: var(--border); color: var(--fg);">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+          <span id="connectBtnLabel">Unir</span>
+        </button>
+
+        <button id="btnToggleAll" class="px-2.5 py-1.5 rounded-md text-xs font-medium border hover:opacity-90 cursor-pointer"
+          style="background: var(--card); border-color: var(--border); color: var(--fg);">
+          Desplegar todas
+        </button>
+
+        <button id="btnExport" class="px-2.5 py-1.5 rounded-md text-xs border hover:opacity-90 cursor-pointer hidden md:inline-flex"
+          style="background: var(--card); border-color: var(--border); color: var(--muted);" title="Descargar copia de respaldo JSON">
+          Respaldo
+        </button>
+
+        <button id="btnTheme" class="px-2 py-1.5 rounded-md text-xs border hover:opacity-90 cursor-pointer"
+          style="background: var(--card); border-color: var(--border); color: var(--fg);" title="Cambiar tema claro/oscuro">
+          ◐
+        </button>
+
+        <div id="userArea" class="hidden items-center gap-1.5 pl-1 ml-1 border-l" style="border-color: var(--border);">
+          <span id="userEmailBadge" class="text-xs hidden lg:inline max-w-[140px] truncate" style="color: var(--muted);"></span>
+          <button id="btnLogout" class="px-2 py-1.5 rounded-md text-xs border hover:opacity-90 cursor-pointer"
+            style="background: var(--card); border-color: var(--border); color: var(--muted);" title="Cerrar sesión">
+            Salir
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Banner modo local (cuando config.js no está configurado todavía) -->
+    <div id="localBanner" class="hidden border-b px-4 py-2 text-xs flex flex-wrap items-center justify-between gap-2"
+      style="background: var(--accent); border-color: var(--border); color: var(--fg);">
+      <span><strong>Modo vista previa local:</strong> completá <code class="px-1 py-0.5 rounded font-mono" style="background: var(--card);">config.js</code> con tus claves de Supabase para sincronizar en tiempo real con tu equipo (ver <code class="font-mono">README.md</code>).</span>
+    </div>
+
+    <!-- Banner modo conexión -->
+    <div id="statusBar" class="hidden border-b px-4 py-1.5 text-xs flex items-center justify-between gap-2"
+      style="background: var(--accent); border-color: var(--border);">
+      <span id="statusText" class="font-medium"></span>
+      <button id="btnCancelConnect" class="text-xs underline cursor-pointer">Cancelar</button>
+    </div>
+
+    <!-- Barra de ayuda rápida -->
+    <div class="border-b px-3 sm:px-4 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+      style="background: var(--card); border-color: var(--border); color: var(--muted);">
+      <span>Tip: podés <strong>pegar capturas con Ctrl+V</strong> o arrastrar fotos directo sobre cualquier fila · Clic en <strong>⤢</strong> para editar a pantalla completa.</span>
+      <span id="statsText" class="tabular-nums"></span>
+    </div>
+
+    <!-- Lienzo interactivo -->
+    <main id="viewport" class="flex-1 overflow-auto canvas-grid relative">
+      <!-- Estado vacío inicial -->
+      <div id="emptyState" class="hidden absolute inset-0 z-20 flex items-center justify-center p-6 pointer-events-none">
+        <div class="pointer-events-auto max-w-md w-full rounded-2xl border p-6 text-center space-y-4 shadow-lg"
+          style="background: var(--card); border-color: var(--border);">
+          <div class="text-2xl">✦</div>
+          <div class="space-y-1">
+            <h2 class="text-base font-semibold">El tablero está vacío</h2>
+            <p class="text-xs" style="color: var(--muted);">Creá tu primera categoría o cargá un ejemplo inicial para empezar a organizar situaciones, cómo mostrarlas y referencias visuales.</p>
+          </div>
+          <div class="flex flex-wrap items-center justify-center gap-2 pt-1">
+            <button id="btnEmptyCreate" class="px-3.5 py-2 rounded-lg text-xs font-medium cursor-pointer hover:opacity-90"
+              style="background: var(--primary); color: var(--primary-fg);">
+              + Primera categoría
+            </button>
+            <button id="btnEmptySeed" class="px-3.5 py-2 rounded-lg text-xs font-medium border cursor-pointer hover:opacity-90"
+              style="background: var(--secondary); border-color: var(--border); color: var(--fg);">
+              Cargar ejemplo inicial
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div id="stage" class="relative" style="min-width: 1120px; min-height: 740px; width: 100%; height: 100%;">
+        <svg id="edgesSvg" class="absolute inset-0 w-full h-full pointer-events-none z-0">
+          <defs>
+            <marker id="arrowHead" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--muted)"></path>
+            </marker>
+          </defs>
+          <g id="edgesGroup"></g>
+        </svg>
+        <div id="nodesLayer" class="relative z-10 w-full h-full"></div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Input oculto para fotos -->
+  <input id="photoFileInput" type="file" accept="image/*" multiple class="hidden" />
+
+  <!-- Modal agregar link -->
+  <div id="linkModal" class="hidden fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+    <div class="rounded-xl border max-w-md w-full p-4 space-y-3 shadow-xl" style="background: var(--card); border-color: var(--border);">
+      <div class="flex items-center justify-between">
+        <h2 class="text-sm font-semibold">Agregar link de referencia</h2>
+        <button id="btnCloseLinkModal" class="text-xs px-2 py-1 rounded cursor-pointer" style="color: var(--muted);">Cerrar</button>
+      </div>
+      <div class="space-y-2.5">
+        <div>
+          <label class="block text-xs mb-1" style="color: var(--muted);">URL (Pinterest, Instagram, TikTok, YouTube, Behance o web)</label>
+          <input id="linkUrlInput" type="url" placeholder="https://www.pinterest.com/pin/..."
+            class="w-full text-xs px-2.5 py-2 rounded-lg border outline-none"
+            style="background: var(--bg); border-color: var(--border); color: var(--fg);" />
+        </div>
+        <div>
+          <label class="block text-xs mb-1" style="color: var(--muted);">Etiqueta corta (opcional)</label>
+          <input id="linkLabelInput" type="text" placeholder="Ej: Encuadre cenital / Reel de referencia"
+            class="w-full text-xs px-2.5 py-2 rounded-lg border outline-none"
+            style="background: var(--bg); border-color: var(--border); color: var(--fg);" />
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 pt-1">
+        <button id="btnCancelLink" class="px-3 py-1.5 rounded-md text-xs border cursor-pointer"
+          style="border-color: var(--border); color: var(--fg);">Cancelar</button>
+        <button id="btnSaveLink" class="px-3 py-1.5 rounded-md text-xs font-medium cursor-pointer"
+          style="background: var(--primary); color: var(--primary-fg);">Agregar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Lightbox fotos -->
+  <div id="lightboxModal" class="hidden fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+    <div class="relative max-w-4xl w-full flex flex-col items-center gap-3">
+      <img id="lightboxImg" src="" alt="Referencia" class="max-h-[82vh] max-w-full rounded-xl border border-white/20 shadow-2xl object-contain bg-black/30" />
+      <div class="flex items-center gap-3">
+        <span id="lightboxCaption" class="text-xs text-white/90"></span>
+        <a id="lightboxOpenLink" href="#" target="_blank" rel="noopener noreferrer" class="px-3 py-1 rounded-md text-xs bg-white/15 text-white hover:bg-white/25">Abrir original</a>
+        <button id="btnCloseLightbox" class="px-3 py-1 rounded-md text-xs bg-white/15 text-white hover:bg-white/25 cursor-pointer">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Vista Ampliada de Categoría -->
+  <div id="focusModal" class="hidden fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-3 sm:p-6">
+    <div class="rounded-xl border max-w-5xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden"
+      style="background: var(--card); border-color: var(--border);">
+      <div class="px-4 py-3 border-b flex items-center justify-between gap-2" style="border-color: var(--border);">
+        <div class="flex items-center gap-2 min-w-0">
+          <span id="focusModalDot" class="w-3 h-3 rounded-full shrink-0"></span>
+          <h2 id="focusModalTitle" class="text-sm font-semibold truncate"></h2>
+        </div>
+        <button id="btnCloseFocusModal" class="px-3 py-1 rounded-md text-xs border cursor-pointer"
+          style="border-color: var(--border); color: var(--fg);">Volver al mapa</button>
+      </div>
+      <div id="focusModalBody" class="p-4 overflow-y-auto flex-1"></div>
+    </div>
+  </div>
+
+  <!-- Toast flotante -->
+  <div id="toast" class="hidden fixed bottom-4 right-4 z-50 px-3.5 py-2 rounded-lg text-xs font-medium shadow-lg border"
+    style="background: var(--card); border-color: var(--border); color: var(--fg);"></div>
+
+  <script>
+    // ==================== CONFIGURACIÓN Y ESTADO ====================
+    const CFG = window.APP_CONFIG || {};
+    const BOARD_ID = CFG.BOARD_ID || 'equipo-principal';
+    const BUCKET = 'referencias';
+    const COLORS = ['var(--c1)', 'var(--c2)', 'var(--c3)', 'var(--c4)', 'var(--c5)'];
+    const LOCAL_STORAGE_KEY = 'mapa_equipo_local_' + BOARD_ID;
+    const EXPANDED_STORAGE_KEY = 'mapa_equipo_expanded_' + BOARD_ID;
+    const THEME_STORAGE_KEY = 'mapa_equipo_theme';
+
+    const isSupabaseConfigured = Boolean(
+      CFG.SUPABASE_URL &&
+      CFG.SUPABASE_ANON_KEY &&
+      !CFG.SUPABASE_URL.includes('TU-PROYECTO') &&
+      !CFG.SUPABASE_ANON_KEY.includes('TU_ANON_KEY')
+    );
+
+    let sb = null;
+    let currentUser = null;
+    let realtimeChannel = null;
+
+    // Estado del tablero: normalizado para evitar conflictos entre colegas
+    let categories = []; // [{ id, title, color_index, x, y }]
+    let edges = [];      // [{ id, from_id, to_id, label }]
+    let items = [];      // [{ id, category_id, position, situation, how_to_show, refs: [] }]
+
+    // Preferencia local de qué tablas tiene abiertas CADA persona
+    let expandedMap = loadExpandedMap();
+    const signedUrlCache = new Map();
+    const saveTimers = new Map();
+
+    let connectMode = false;
+    let connectSourceId = null;
+    let zCounter = 15;
+    let activeTarget = null; // { categoryId, itemId }
+    let focusedCategoryId = null;
+    let searchQuery = '';
+
+    // Elementos DOM
+    const authScreen = document.getElementById('authScreen');
+    const appShell = document.getElementById('appShell');
+    const loginForm = document.getElementById('loginForm');
+    const loginEmail = document.getElementById('loginEmail');
+    const loginPassword = document.getElementById('loginPassword');
+    const loginError = document.getElementById('loginError');
+    const btnLoginSubmit = document.getElementById('btnLoginSubmit');
+    const userArea = document.getElementById('userArea');
+    const userEmailBadge = document.getElementById('userEmailBadge');
+    const localBanner = document.getElementById('localBanner');
+    const syncDot = document.getElementById('syncDot');
+    const syncText = document.getElementById('syncText');
+    const statsText = document.getElementById('statsText');
+    const emptyState = document.getElementById('emptyState');
+
+    const stage = document.getElementById('stage');
+    const nodesLayer = document.getElementById('nodesLayer');
+    const edgesGroup = document.getElementById('edgesGroup');
+    const edgesSvg = document.getElementById('edgesSvg');
+    const statusBar = document.getElementById('statusBar');
+    const statusText = document.getElementById('statusText');
+    const btnConnectMode = document.getElementById('btnConnectMode');
+    const connectBtnLabel = document.getElementById('connectBtnLabel');
+    const btnToggleAll = document.getElementById('btnToggleAll');
+    const searchInput = document.getElementById('searchInput');
+    const photoFileInput = document.getElementById('photoFileInput');
+
+    const linkModal = document.getElementById('linkModal');
+    const linkUrlInput = document.getElementById('linkUrlInput');
+    const linkLabelInput = document.getElementById('linkLabelInput');
+    const lightboxModal = document.getElementById('lightboxModal');
+    const lightboxImg = document.getElementById('lightboxImg');
+    const lightboxCaption = document.getElementById('lightboxCaption');
+    const lightboxOpenLink = document.getElementById('lightboxOpenLink');
+    const focusModal = document.getElementById('focusModal');
+    const focusModalTitle = document.getElementById('focusModalTitle');
+    const focusModalDot = document.getElementById('focusModalDot');
+    const focusModalBody = document.getElementById('focusModalBody');
+    const toastEl = document.getElementById('toast');
+
+    if (CFG.APP_TITLE) {
+      document.title = CFG.APP_TITLE;
+      document.getElementById('appTitle').textContent = CFG.APP_TITLE;
+      document.getElementById('authTitle').textContent = CFG.APP_TITLE;
+    }
+
+    // ==================== TEMA CLARO / OSCURO ====================
+    function applyTheme(theme) {
+      document.documentElement.classList.toggle('dark', theme === 'dark');
+      try { localStorage.setItem(THEME_STORAGE_KEY, theme); } catch (e) {}
+    }
+    (function initTheme() {
+      let saved = null;
+      try { saved = localStorage.getItem(THEME_STORAGE_KEY); } catch (e) {}
+      if (!saved) saved = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      applyTheme(saved);
+    })();
+    document.getElementById('btnTheme').addEventListener('click', () => {
+      applyTheme(document.documentElement.classList.contains('dark') ? 'light' : 'dark');
+    });
+
+    // ==================== UTILIDADES ====================
+    function uid(prefix) {
+      if (window.crypto && crypto.randomUUID) return prefix + '_' + crypto.randomUUID().slice(0, 12);
+      return prefix + '_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+    }
+
+    function showToast(msg) {
+      toastEl.textContent = msg;
+      toastEl.classList.remove('hidden');
+      clearTimeout(toastEl._t);
+      toastEl._t = setTimeout(() => toastEl.classList.add('hidden'), 2600);
+    }
+
+    function setSyncStatus(mode, text) {
+      const colorMap = { live: 'var(--success)', saving: 'var(--warning)', offline: 'var(--muted)', error: 'var(--danger)' };
+      syncDot.style.background = colorMap[mode] || 'var(--muted)';
+      syncText.textContent = text;
+    }
+
+    function loadExpandedMap() {
+      try {
+        return JSON.parse(localStorage.getItem(EXPANDED_STORAGE_KEY) || '{}');
+      } catch (e) { return {}; }
+    }
+
+    function saveExpandedMap() {
+      try { localStorage.setItem(EXPANDED_STORAGE_KEY, JSON.stringify(expandedMap)); } catch (e) {}
+    }
+
+    function autoGrow(el) {
+      el.style.height = 'auto';
+      el.style.height = Math.max(38, el.scrollHeight) + 'px';
+    }
+
+    function detectPlatform(url) {
+      const u = (url || '').toLowerCase();
+      if (u.includes('pinterest.') || u.includes('pin.it')) return { name: 'Pinterest', color: '#E60023', icon: 'P' };
+      if (u.includes('instagram.com') || u.includes('instagr.am')) return { name: 'Instagram', color: '#E1306C', icon: 'IG' };
+      if (u.includes('tiktok.com')) return { name: 'TikTok', color: '#0d9488', icon: 'TT' };
+      if (u.includes('youtube.com') || u.includes('youtu.be')) return { name: 'YouTube', color: '#dc2626', icon: 'YT' };
+      if (u.includes('behance.net')) return { name: 'Behance', color: '#1769FF', icon: 'Be' };
+      if (u.includes('vimeo.com')) return { name: 'Vimeo', color: '#0284c7', icon: 'Vm' };
+      return { name: 'Link', color: 'var(--primary)', icon: '↗' };
+    }
+
+    function getItemsForCategory(catId) {
+      return items
+        .filter(it => it.category_id === catId)
+        .sort((a, b) => (a.position || 0) - (b.position || 0) || a.id.localeCompare(b.id));
+    }
+
+    // Comprime imágenes a máximo 1600px JPEG 0.85 (buena calidad y livianas para el equipo)
+    function compressImageToBlob(file) {
+      return new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          const img = new Image();
+          img.onload = () => {
+            const maxDim = 1600;
+            let w = img.width, h = img.height;
+            if (w > maxDim || h > maxDim) {
+              const r = Math.min(maxDim / w, maxDim / h);
+              w = Math.round(w * r);
+              h = Math.round(h * r);
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = w; canvas.height = h;
+            canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+            canvas.toBlob((blob) => {
+              resolve({ blob, dataUrl: canvas.toDataURL('image/jpeg', 0.84) });
+            }, 'image/jpeg', 0.84);
+          };
+          img.onerror = () => resolve({ blob: file, dataUrl: e.target.result });
+          img.src = e.target.result;
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    // ==================== PERSISTENCIA (SUPABASE O LOCAL) ====================
+    function saveLocalFallback() {
+      try {
+        localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify({ categories, edges, items }));
+      } catch (e) {}
+    }
+
+    function loadLocalFallback() {
+      try {
+        const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          categories = parsed.categories || [];
+          edges = parsed.edges || [];
+          items = parsed.items || [];
+          return true;
+        }
+      } catch (e) {}
+      return false;
+    }
+
+    async function ensureSignedUrls(paths) {
+      if (!sb || !paths.length) return;
+      const missing = [...new Set(paths)].filter(p => p && !signedUrlCache.has(p));
+      if (!missing.length) return;
+      const { data, error } = await sb.storage.from(BUCKET).createSignedUrls(missing, 43200);
+      if (!error && Array.isArray(data)) {
+        data.forEach(entry => {
+          if (entry.path && entry.signedUrl) signedUrlCache.set(entry.path, entry.signedUrl);
+        });
+      }
+    }
+
+    function collectAllStoragePaths() {
+      const paths = [];
+      items.forEach(it => {
+        (it.refs || []).forEach(r => {
+          if (r.type === 'photo' && r.storagePath) paths.push(r.storagePath);
+        });
+      });
+      return paths;
+    }
+
+    function resolvePhotoSrc(ref) {
+      if (ref.storagePath && signedUrlCache.has(ref.storagePath)) return signedUrlCache.get(ref.storagePath);
+      return ref.src || '';
+    }
+
+    async function persistCategory(cat) {
+      if (!sb) { saveLocalFallback(); return; }
+      setSyncStatus('saving', 'Guardando...');
+      const { error } = await sb.from('categories').upsert({
+        id: cat.id,
+        board_id: BOARD_ID,
+        title: cat.title,
+        color_index: cat.color_index,
+        x: Math.round(cat.x),
+        y: Math.round(cat.y),
+        updated_at: new Date().toISOString()
+      });
+      if (error) {
+        console.error(error);
+        setSyncStatus('error', 'Error al guardar categoría');
+      } else {
+        setSyncStatus('live', 'Conectado en vivo');
+      }
+    }
+
+    async function deleteCategoryRemote(catId) {
+      if (!sb) { saveLocalFallback(); return; }
+      setSyncStatus('saving', 'Eliminando...');
+      // Borrar fotos de Storage asociadas a esta categoría
+      const catItems = items.filter(it => it.category_id === catId);
+      const storagePaths = [];
+      catItems.forEach(it => (it.refs || []).forEach(r => { if (r.storagePath) storagePaths.push(r.storagePath); }));
+      if (storagePaths.length) {
+        await sb.storage.from(BUCKET).remove(storagePaths);
+      }
+      const { error } = await sb.from('categories').delete().eq('id', catId);
+      if (error) {
+        console.error(error);
+        setSyncStatus('error', 'Error al eliminar');
+      } else {
+        setSyncStatus('live', 'Conectado en vivo');
+      }
+    }
+
+    async function persistEdge(edge) {
+      if (!sb) { saveLocalFallback(); return; }
+      setSyncStatus('saving', 'Guardando...');
+      const { error } = await sb.from('edges').upsert({
+        id: edge.id,
+        board_id: BOARD_ID,
+        from_id: edge.from_id,
+        to_id: edge.to_id,
+        label: edge.label || ''
+      });
+      if (error) { console.error(error); setSyncStatus('error', 'Error al unir'); }
+      else setSyncStatus('live', 'Conectado en vivo');
+    }
+
+    async function deleteEdgeRemote(edgeId) {
+      if (!sb) { saveLocalFallback(); return; }
+      setSyncStatus('saving', 'Guardando...');
+      const { error } = await sb.from('edges').delete().eq('id', edgeId);
+      if (error) { console.error(error); setSyncStatus('error', 'Error al quitar unión'); }
+      else setSyncStatus('live', 'Conectado en vivo');
+    }
+
+    async function persistItem(item) {
+      if (!sb) { saveLocalFallback(); return; }
+      setSyncStatus('saving', 'Guardando...');
+      const cleanRefs = (item.refs || []).map(r => {
+        if (r.type === 'photo' && r.storagePath) {
+          return { id: r.id, type: 'photo', storagePath: r.storagePath, label: r.label || '' };
+        }
+        return r;
+      });
+      const { error } = await sb.from('items').upsert({
+        id: item.id,
+        board_id: BOARD_ID,
+        category_id: item.category_id,
+        position: item.position || 0,
+        situation: item.situation || '',
+        how_to_show: item.how_to_show || '',
+        refs: cleanRefs,
+        updated_at: new Date().toISOString()
+      });
+      if (error) { console.error(error); setSyncStatus('error', 'Error al guardar fila'); }
+      else setSyncStatus('live', 'Conectado en vivo');
+    }
+
+    async function deleteItemRemote(item) {
+      if (!sb) { saveLocalFallback(); return; }
+      setSyncStatus('saving', 'Guardando...');
+      const paths = (item.refs || []).filter(r => r.storagePath).map(r => r.storagePath);
+      if (paths.length) await sb.storage.from(BUCKET).remove(paths);
+      const { error } = await sb.from('items').delete().eq('id', item.id);
+      if (error) { console.error(error); setSyncStatus('error', 'Error al borrar fila'); }
+      else setSyncStatus('live', 'Conectado en vivo');
+    }
+
+    function debounceSave(key, fn, delay = 450) {
+      clearTimeout(saveTimers.get(key));
+      saveTimers.set(key, setTimeout(fn, delay));
+    }
+
+    async function uploadPhotosToItem(categoryId, itemId, fileList) {
+      const item = items.find(i => i.id === itemId);
+      if (!item) return;
+      const files = Array.from(fileList).filter(f => f && f.type && f.type.startsWith('image/'));
+      if (!files.length) return;
+
+      showToast(files.length > 1 ? `Subiendo ${files.length} fotos...` : 'Subiendo foto...');
+
+      for (const file of files) {
+        const { blob, dataUrl } = await compressImageToBlob(file);
+        const refId = uid('rf');
+        const label = (file.name && file.name !== 'image.png')
+          ? file.name.replace(/\.[^.]+$/, '')
+          : 'Captura ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+        if (sb) {
+          const storagePath = `${BOARD_ID}/${itemId}/${refId}.jpg`;
+          const { error } = await sb.storage.from(BUCKET).upload(storagePath, blob, {
+            contentType: 'image/jpeg',
+            upsert: false
+          });
+          if (error) {
+            console.error(error);
+            showToast('Error al subir foto: ' + error.message);
+            continue;
+          }
+          signedUrlCache.set(storagePath, dataUrl); // preview inmediata
+          item.refs = [...(item.refs || []), { id: refId, type: 'photo', storagePath, label }];
+        } else {
+          item.refs = [...(item.refs || []), { id: refId, type: 'photo', src: dataUrl, label }];
+        }
+      }
+
+      await persistItem(item);
+      renderAll();
+      if (focusedCategoryId === categoryId) {
+        const cat = categories.find(c => c.id === categoryId);
+        if (cat) renderFocusModal(cat);
+      }
+      showToast('Foto agregada');
+    }
+
+    async function removeRefFromItem(categoryId, itemId, ref) {
+      const item = items.find(i => i.id === itemId);
+      if (!item) return;
+      item.refs = (item.refs || []).filter(r => r.id !== ref.id);
+      if (sb && ref.storagePath) {
+        await sb.storage.from(BUCKET).remove([ref.storagePath]);
+      }
+      await persistItem(item);
+      renderAll();
+      if (focusedCategoryId === categoryId) {
+        const cat = categories.find(c => c.id === categoryId);
+        if (cat) renderFocusModal(cat);
+      }
+    }
+
+    // ==================== CARGA INICIAL + REALTIME ====================
+    async function loadFromSupabase() {
+      setSyncStatus('saving', 'Cargando tablero...');
+      const [cRes, eRes, iRes] = await Promise.all([
+        sb.from('categories').select('*').eq('board_id', BOARD_ID),
+        sb.from('edges').select('*').eq('board_id', BOARD_ID),
+        sb.from('items').select('*').eq('board_id', BOARD_ID)
+      ]);
+
+      if (cRes.error || eRes.error || iRes.error) {
+        console.error(cRes.error || eRes.error || iRes.error);
+        setSyncStatus('error', 'Error cargando datos (¿corriste supabase-setup.sql?)');
+        return;
+      }
+
+      categories = cRes.data || [];
+      edges = eRes.data || [];
+      items = (iRes.data || []).map(it => ({ ...it, refs: Array.isArray(it.refs) ? it.refs : [] }));
+
+      // Si es la primera vez del usuario y no tiene preferencias, abrir la 1ra categoría
+      if (Object.keys(expandedMap).length === 0 && categories.length > 0) {
+        expandedMap[categories[0].id] = true;
+      }
+
+      await ensureSignedUrls(collectAllStoragePaths());
+      renderAll();
+      subscribeRealtime();
+    }
+
+    function isFieldCurrentlyFocused(fieldKey) {
+      const active = document.activeElement;
+      return active && active.dataset && active.dataset.fieldKey === fieldKey;
+    }
+
+    function subscribeRealtime() {
+      if (realtimeChannel) sb.removeChannel(realtimeChannel);
+      realtimeChannel = sb
+        .channel('board-' + BOARD_ID)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'categories', filter: `board_id=eq.${BOARD_ID}` }, (payload) => {
+          if (payload.eventType === 'DELETE') {
+            const oldId = payload.old.id;
+            categories = categories.filter(c => c.id !== oldId);
+            edges = edges.filter(e => e.from_id !== oldId && e.to_id !== oldId);
+            items = items.filter(i => i.category_id !== oldId);
+            renderAll();
+            return;
+          }
+          const rec = payload.new;
+          const idx = categories.findIndex(c => c.id === rec.id);
+          if (idx === -1) {
+            categories.push(rec);
+            renderAll();
+          } else {
+            const prev = categories[idx];
+            const onlyMoved = prev.title === rec.title && prev.color_index === rec.color_index && (prev.x !== rec.x || prev.y !== rec.y);
+            categories[idx] = rec;
+            if (onlyMoved) {
+              const card = document.getElementById('node-' + rec.id);
+              if (card && !card.classList.contains('dragging')) {
+                card.style.left = rec.x + 'px';
+                card.style.top = rec.y + 'px';
+                renderEdges();
+              }
+            } else if (!isFieldCurrentlyFocused('cat:' + rec.id)) {
+              renderAll();
+            }
+          }
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'edges', filter: `board_id=eq.${BOARD_ID}` }, (payload) => {
+          if (payload.eventType === 'DELETE') {
+            edges = edges.filter(e => e.id !== payload.old.id);
+          } else {
+            const rec = payload.new;
+            const idx = edges.findIndex(e => e.id === rec.id);
+            if (idx === -1) edges.push(rec);
+            else edges[idx] = rec;
+          }
+          renderEdges();
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'items', filter: `board_id=eq.${BOARD_ID}` }, async (payload) => {
+          if (payload.eventType === 'DELETE') {
+            items = items.filter(i => i.id !== payload.old.id);
+            renderAll();
+            refreshFocusIfOpen();
+            return;
+          }
+          const rec = { ...payload.new, refs: Array.isArray(payload.new.refs) ? payload.new.refs : [] };
+          const idx = items.findIndex(i => i.id === rec.id);
+          if (idx === -1) items.push(rec);
+          else items[idx] = rec;
+
+          const newPaths = rec.refs.filter(r => r.storagePath).map(r => r.storagePath);
+          await ensureSignedUrls(newPaths);
+
+          // No interrumpir si estamos escribiendo justo en ese ítem
+          const editingThis = isFieldCurrentlyFocused('sit:' + rec.id) || isFieldCurrentlyFocused('how:' + rec.id);
+          if (!editingThis) {
+            renderAll();
+            refreshFocusIfOpen();
+          }
+        })
+        .subscribe((status) => {
+          if (status === 'SUBSCRIBED') setSyncStatus('live', 'Conectado en vivo');
+          else if (status === 'CHANNEL_ERROR') setSyncStatus('error', 'Reconectando...');
+        });
+    }
+
+    function refreshFocusIfOpen() {
+      if (!focusedCategoryId) return;
+      const cat = categories.find(c => c.id === focusedCategoryId);
+      if (cat) renderFocusModal(cat);
+      else { focusedCategoryId = null; focusModal.classList.add('hidden'); }
+    }
+
+    // ==================== DATOS DE EJEMPLO INICIAL ====================
+    async function seedExampleBoard() {
+      const c1 = { id: uid('cat'), title: 'Situaciones cotidianas', color_index: 0, x: 36, y: 34 };
+      const c2 = { id: uid('cat'), title: 'Formatos visuales y encuadres', color_index: 1, x: 690, y: 36 };
+      const c3 = { id: uid('cat'), title: 'Tono, luz y referencias de estilo', color_index: 2, x: 690, y: 230 };
+
+      const e1 = { id: uid('edg'), from_id: c1.id, to_id: c2.id, label: '' };
+      const e2 = { id: uid('edg'), from_id: c1.id, to_id: c3.id, label: '' };
+
+      const it1 = {
+        id: uid('itm'), category_id: c1.id, position: 0,
+        situation: 'Dudar entre dos opciones muy parecidas y no saber cuál elegir.',
+        how_to_show: 'Plano cenital con manos comparando las dos opciones + texto corto de pro/contra en pantalla.',
+        refs: [{ id: uid('rf'), type: 'link', url: 'https://www.pinterest.com/search/pins/?q=flatlay+comparison', label: 'Tablero flatlay' }]
+      };
+      const it2 = {
+        id: uid('itm'), category_id: c1.id, position: 1,
+        situation: 'El momento en que algo se desordena y se resuelve en pocos segundos.',
+        how_to_show: 'Corte seco "antes vs después" en 3 segundos con ritmo rápido y sonido ambiente.',
+        refs: [{ id: uid('rf'), type: 'link', url: 'https://www.instagram.com/reels/', label: 'Reel ritmo rápido' }]
+      };
+      const it3 = {
+        id: uid('itm'), category_id: c2.id, position: 0,
+        situation: 'Explicar un proceso de 3 pasos sin aburrir.',
+        how_to_show: 'Carrusel visual con número grande arriba y foto real abajo en cada placa.',
+        refs: [{ id: uid('rf'), type: 'link', url: 'https://www.pinterest.com/search/pins/?q=editorial+carousel+design', label: 'Carruseles' }]
+      };
+      const it4 = {
+        id: uid('itm'), category_id: c3.id, position: 0,
+        situation: 'Transmitir cercanía sin que parezca armado de estudio.',
+        how_to_show: 'Luz natural lateral de ventana, cámara en mano suave y colores cálidos.',
+        refs: [{ id: uid('rf'), type: 'link', url: 'https://www.pinterest.com/search/pins/?q=natural+window+light+photography', label: 'Luz natural' }]
+      };
+
+      categories = [c1, c2, c3];
+      edges = [e1, e2];
+      items = [it1, it2, it3, it4];
+      expandedMap[c1.id] = true;
+      saveExpandedMap();
+
+      if (sb) {
+        for (const c of categories) await persistCategory(c);
+        for (const e of edges) await persistEdge(e);
+        for (const it of items) await persistItem(it);
+      } else {
+        saveLocalFallback();
+      }
+      renderAll();
+    }
+
+    // ==================== CONEXIONES (MODO UNIR) ====================
+    function setConnectMode(active, sourceId = null) {
+      connectMode = active;
+      connectSourceId = sourceId;
+      if (connectMode) {
+        statusBar.classList.remove('hidden');
+        btnConnectMode.style.outline = '2px solid var(--primary)';
+        connectBtnLabel.textContent = 'Conectando...';
+        if (!connectSourceId) {
+          statusText.textContent = 'Paso 1: Hacé clic en la categoría de origen.';
+        } else {
+          const src = categories.find(c => c.id === connectSourceId);
+          statusText.textContent = `Paso 2: Elegí a qué categoría unir "${src ? src.title : ''}".`;
+        }
+      } else {
+        statusBar.classList.add('hidden');
+        btnConnectMode.style.outline = 'none';
+        connectBtnLabel.textContent = 'Unir';
+      }
+      renderNodesHighlight();
+    }
+
+    function renderNodesHighlight() {
+      document.querySelectorAll('.node-card').forEach(el => {
+        el.style.outline = (connectMode && el.dataset.id === connectSourceId) ? '2px solid var(--primary)' : 'none';
+      });
+    }
+
+    async function handleConnectSelection(cat) {
+      if (!connectSourceId) {
+        setConnectMode(true, cat.id);
+        return;
+      }
+      if (connectSourceId === cat.id) {
+        setConnectMode(false);
+        return;
+      }
+      const exists = edges.some(
+        e => (e.from_id === connectSourceId && e.to_id === cat.id) || (e.from_id === cat.id && e.to_id === connectSourceId)
+      );
+      if (!exists) {
+        const edge = { id: uid('edg'), from_id: connectSourceId, to_id: cat.id, label: '' };
+        edges.push(edge);
+        renderEdges();
+        await persistEdge(edge);
+      }
+      setConnectMode(false);
+    }
+
+    // ==================== RENDERIZADO DE FLECHAS SVG ====================
+    function updateStageBounds() {
+      let maxX = 1120, maxY = 740;
+      categories.forEach(c => {
+        const el = document.getElementById('node-' + c.id);
+        const w = el ? el.offsetWidth : 300;
+        const h = el ? el.offsetHeight : 140;
+        maxX = Math.max(maxX, c.x + w + 100);
+        maxY = Math.max(maxY, c.y + h + 100);
+      });
+      stage.style.minWidth = maxX + 'px';
+      stage.style.minHeight = maxY + 'px';
+      edgesSvg.setAttribute('width', maxX);
+      edgesSvg.setAttribute('height', maxY);
+    }
+
+    function renderEdges() {
+      updateStageBounds();
+      edgesGroup.innerHTML = '';
+
+      edges.forEach(edge => {
+        const fromEl = document.getElementById('node-' + edge.from_id);
+        const toEl = document.getElementById('node-' + edge.to_id);
+        if (!fromEl || !toEl) return;
+
+        const a = { x: fromEl.offsetLeft, y: fromEl.offsetTop, w: fromEl.offsetWidth, h: fromEl.offsetHeight };
+        const b = { x: toEl.offsetLeft, y: toEl.offsetTop, w: toEl.offsetWidth, h: toEl.offsetHeight };
+
+        const dx = (b.x + b.w / 2) - (a.x + a.w / 2);
+        const dy = (b.y + b.h / 2) - (a.y + a.h / 2);
+
+        let x1, y1, x2, y2, cx1, cy1, cx2, cy2;
+        if (Math.abs(dx) > Math.abs(dy)) {
+          if (dx >= 0) {
+            x1 = a.x + a.w; y1 = a.y + Math.min(28, a.h / 2);
+            x2 = b.x;       y2 = b.y + Math.min(28, b.h / 2);
+          } else {
+            x1 = a.x;       y1 = a.y + Math.min(28, a.h / 2);
+            x2 = b.x + b.w; y2 = b.y + Math.min(28, b.h / 2);
+          }
+          const c = Math.max(45, Math.abs(x2 - x1) * 0.45);
+          cx1 = x1 + (dx >= 0 ? c : -c); cy1 = y1;
+          cx2 = x2 + (dx >= 0 ? -c : c); cy2 = y2;
+        } else {
+          if (dy >= 0) {
+            x1 = a.x + a.w / 2; y1 = a.y + a.h;
+            x2 = b.x + b.w / 2; y2 = b.y;
+          } else {
+            x1 = a.x + a.w / 2; y1 = a.y;
+            x2 = b.x + b.w / 2; y2 = b.y + b.h;
+          }
+          const c = Math.max(40, Math.abs(y2 - y1) * 0.45);
+          cx1 = x1; cy1 = y1 + (dy >= 0 ? c : -c);
+          cx2 = x2; cy2 = y2 + (dy >= 0 ? -c : c);
+        }
+
+        const d = `M ${x1} ${y1} C ${cx1} ${cy1}, ${cx2} ${cy2}, ${x2} ${y2}`;
+        const mx = 0.125 * x1 + 0.375 * cx1 + 0.375 * cx2 + 0.125 * x2;
+        const my = 0.125 * y1 + 0.375 * cy1 + 0.375 * cy2 + 0.125 * y2;
+
+        const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        g.setAttribute('class', 'edge-group pointer-events-auto');
+
+        const hit = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        hit.setAttribute('d', d);
+        hit.setAttribute('fill', 'none');
+        hit.setAttribute('stroke', 'transparent');
+        hit.setAttribute('stroke-width', '16');
+
+        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        path.setAttribute('d', d);
+        path.setAttribute('fill', 'none');
+        path.setAttribute('stroke', 'var(--muted)');
+        path.setAttribute('stroke-width', '2');
+        path.setAttribute('stroke-opacity', '0.6');
+        path.setAttribute('marker-end', 'url(#arrowHead)');
+
+        const delG = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        delG.setAttribute('class', 'edge-delete');
+        delG.style.cursor = 'pointer';
+        delG.addEventListener('click', async (ev) => {
+          ev.stopPropagation();
+          edges = edges.filter(e => e.id !== edge.id);
+          renderEdges();
+          await deleteEdgeRemote(edge.id);
+        });
+
+        const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        circle.setAttribute('cx', mx); circle.setAttribute('cy', my); circle.setAttribute('r', '10');
+        circle.setAttribute('fill', 'var(--card)'); circle.setAttribute('stroke', 'var(--border)'); circle.setAttribute('stroke-width', '1.5');
+
+        const txt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        txt.setAttribute('x', mx); txt.setAttribute('y', my + 4);
+        txt.setAttribute('text-anchor', 'middle'); txt.setAttribute('font-size', '12'); txt.setAttribute('fill', 'var(--danger)');
+        txt.textContent = '×';
+
+        const tip = document.createElementNS('http://www.w3.org/2000/svg', 'title');
+        tip.textContent = 'Clic para quitar unión';
+
+        delG.appendChild(tip); delG.appendChild(circle); delG.appendChild(txt);
+        g.appendChild(hit); g.appendChild(path); g.appendChild(delG);
+        edgesGroup.appendChild(g);
+      });
+    }
+
+    // ==================== TABLA EDITABLE DE CATEGORÍA ====================
+    function buildEditableTable(cat, isWide = false) {
+      const catItems = getItemsForCategory(cat.id);
+      const container = document.createElement('div');
+      container.className = 'space-y-2.5';
+
+      const tableWrap = document.createElement('div');
+      tableWrap.className = 'overflow-x-auto';
+
+      const table = document.createElement('table');
+      table.className = 'w-full text-xs border-collapse';
+
+      const thead = document.createElement('thead');
+      thead.innerHTML = `
+        <tr class="border-b" style="border-color: var(--border); color: var(--muted);">
+          <th class="text-left font-medium py-1.5 px-2 ${isWide ? 'w-[31%]' : 'w-[32%]'}">Ejemplo de situación</th>
+          <th class="text-left font-medium py-1.5 px-2 ${isWide ? 'w-[31%]' : 'w-[32%]'}">Cómo mostrarlo</th>
+          <th class="text-left font-medium py-1.5 px-2">Fotos y links (Pinterest, IG, etc.)</th>
+          <th class="w-6"></th>
+        </tr>
+      `;
+      table.appendChild(thead);
+
+      const tbody = document.createElement('tbody');
+
+      catItems.forEach((item) => {
+        const tr = document.createElement('tr');
+        tr.className = 'border-b last:border-b-0 align-top group';
+        tr.style.borderColor = 'var(--border)';
+
+        // Pegar captura con Ctrl+V desde cualquier lugar de la fila
+        tr.addEventListener('paste', (ev) => {
+          const clipItems = ev.clipboardData && ev.clipboardData.items;
+          if (!clipItems) return;
+          const imgFiles = [];
+          for (const ci of clipItems) {
+            if (ci.type && ci.type.startsWith('image/')) {
+              const f = ci.getAsFile();
+              if (f) imgFiles.push(f);
+            }
+          }
+          if (imgFiles.length) {
+            ev.preventDefault();
+            uploadPhotosToItem(cat.id, item.id, imgFiles);
+          }
+        });
+
+        // Col 1: Situación
+        const tdSit = document.createElement('td');
+        tdSit.className = 'py-2 px-1.5';
+        const taSit = document.createElement('textarea');
+        taSit.rows = 2;
+        taSit.value = item.situation || '';
+        taSit.placeholder = 'Describí la situación...';
+        taSit.dataset.fieldKey = 'sit:' + item.id;
+        taSit.className = 'cell-textarea text-xs p-1';
+        taSit.addEventListener('input', (e) => {
+          item.situation = e.target.value;
+          autoGrow(taSit);
+          requestAnimationFrame(renderEdges);
+          debounceSave('item:' + item.id, () => persistItem(item));
+        });
+        tdSit.appendChild(taSit);
+        setTimeout(() => autoGrow(taSit), 0);
+
+        // Col 2: Cómo mostrarlo
+        const tdHow = document.createElement('td');
+        tdHow.className = 'py-2 px-1.5';
+        const taHow = document.createElement('textarea');
+        taHow.rows = 2;
+        taHow.value = item.how_to_show || '';
+        taHow.placeholder = 'Cómo contarlo o ilustrarlo...';
+        taHow.dataset.fieldKey = 'how:' + item.id;
+        taHow.className = 'cell-textarea text-xs p-1';
+        taHow.addEventListener('input', (e) => {
+          item.how_to_show = e.target.value;
+          autoGrow(taHow);
+          requestAnimationFrame(renderEdges);
+          debounceSave('item:' + item.id, () => persistItem(item));
+        });
+        tdHow.appendChild(taHow);
+        setTimeout(() => autoGrow(taHow), 0);
+
+        // Col 3: Referencias visuales (soporta Drag & Drop de fotos)
+        const tdRefs = document.createElement('td');
+        tdRefs.className = 'py-2 px-1.5 space-y-2 transition';
+
+        tdRefs.addEventListener('dragover', (ev) => {
+          if (ev.dataTransfer && Array.from(ev.dataTransfer.types).includes('Files')) {
+            ev.preventDefault();
+            tdRefs.classList.add('drop-active');
+          }
+        });
+        tdRefs.addEventListener('dragleave', () => tdRefs.classList.remove('drop-active'));
+        tdRefs.addEventListener('drop', (ev) => {
+          ev.preventDefault();
+          tdRefs.classList.remove('drop-active');
+          if (ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files.length) {
+            uploadPhotosToItem(cat.id, item.id, ev.dataTransfer.files);
+          }
+        });
+
+        const refs = Array.isArray(item.refs) ? item.refs : [];
+        const photos = refs.filter(r => r.type === 'photo');
+        const links = refs.filter(r => r.type === 'link');
+
+        if (photos.length > 0) {
+          const grid = document.createElement('div');
+          grid.className = 'flex flex-wrap gap-1.5';
+          photos.forEach(ref => {
+            const src = resolvePhotoSrc(ref);
+            const wrap = document.createElement('div');
+            wrap.className = 'relative group/img w-16 h-12 rounded-md overflow-hidden border shrink-0';
+            wrap.style.borderColor = 'var(--border)';
+            wrap.style.background = 'var(--bg)';
+
+            const img = document.createElement('img');
+            img.src = src;
+            img.alt = ref.label || 'Foto';
+            img.className = 'w-full h-full object-cover cursor-pointer hover:opacity-90';
+            img.title = (ref.label || 'Foto') + ' (clic para agrandar)';
+            img.addEventListener('click', (ev) => {
+              ev.stopPropagation();
+              openLightbox(src, ref.label);
+            });
+
+            const rm = document.createElement('button');
+            rm.className = 'absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-black/75 text-white text-[10px] leading-none flex items-center justify-center opacity-0 group-hover/img:opacity-100 cursor-pointer';
+            rm.textContent = '×';
+            rm.title = 'Quitar foto';
+            rm.addEventListener('click', (ev) => {
+              ev.stopPropagation();
+              removeRefFromItem(cat.id, item.id, ref);
+            });
+
+            wrap.appendChild(img);
+            wrap.appendChild(rm);
+            grid.appendChild(wrap);
+          });
+          tdRefs.appendChild(grid);
+        }
+
+        if (links.length > 0) {
+          const list = document.createElement('div');
+          list.className = 'flex flex-wrap gap-1';
+          links.forEach(ref => {
+            const plat = detectPlatform(ref.url);
+            const chip = document.createElement('div');
+            chip.className = 'inline-flex items-center gap-1 pl-1.5 pr-1 py-0.5 rounded-full border max-w-full';
+            chip.style.borderColor = 'var(--border)';
+            chip.style.background = 'var(--bg)';
+
+            const dot = document.createElement('span');
+            dot.className = 'text-[10px] font-bold px-1 rounded text-white shrink-0';
+            dot.style.background = plat.color;
+            dot.textContent = plat.icon;
+
+            const a = document.createElement('a');
+            a.href = ref.url;
+            a.target = '_blank';
+            a.rel = 'noopener noreferrer';
+            a.className = 'text-xs hover:underline truncate max-w-[135px]';
+            a.style.color = 'var(--link)';
+            a.textContent = ref.label || plat.name;
+            a.title = ref.url;
+            a.addEventListener('click', ev => ev.stopPropagation());
+
+            const rm = document.createElement('button');
+            rm.className = 'px-0.5 cursor-pointer leading-none';
+            rm.style.color = 'var(--muted)';
+            rm.textContent = '×';
+            rm.title = 'Quitar link';
+            rm.addEventListener('click', (ev) => {
+              ev.stopPropagation();
+              removeRefFromItem(cat.id, item.id, ref);
+            });
+
+            chip.appendChild(dot); chip.appendChild(a); chip.appendChild(rm);
+            list.appendChild(chip);
+          });
+          tdRefs.appendChild(list);
+        }
+
+        const actions = document.createElement('div');
+        actions.className = 'flex items-center gap-1.5 pt-0.5';
+
+        const btnPhoto = document.createElement('button');
+        btnPhoto.type = 'button';
+        btnPhoto.className = 'text-xs px-2 py-0.5 rounded border hover:opacity-90 cursor-pointer';
+        btnPhoto.style.borderColor = 'var(--border)';
+        btnPhoto.style.background = 'var(--secondary)';
+        btnPhoto.textContent = '+ Foto';
+        btnPhoto.title = 'Subir imagen (también podés arrastrar o pegar con Ctrl+V)';
+        btnPhoto.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          activeTarget = { categoryId: cat.id, itemId: item.id };
+          photoFileInput.value = '';
+          photoFileInput.click();
+        });
+
+        const btnLink = document.createElement('button');
+        btnLink.type = 'button';
+        btnLink.className = 'text-xs px-2 py-0.5 rounded border hover:opacity-90 cursor-pointer';
+        btnLink.style.borderColor = 'var(--border)';
+        btnLink.style.background = 'var(--card)';
+        btnLink.textContent = '+ Link';
+        btnLink.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          openLinkModal(cat.id, item.id);
+        });
+
+        actions.appendChild(btnPhoto);
+        actions.appendChild(btnLink);
+        tdRefs.appendChild(actions);
+
+        // Col 4: Borrar fila
+        const tdDel = document.createElement('td');
+        tdDel.className = 'py-2 px-1 text-right';
+        const btnDel = document.createElement('button');
+        btnDel.className = 'opacity-40 group-hover:opacity-100 text-xs cursor-pointer px-1';
+        btnDel.style.color = 'var(--muted)';
+        btnDel.title = 'Borrar fila';
+        btnDel.textContent = '×';
+        btnDel.addEventListener('click', async (ev) => {
+          ev.stopPropagation();
+          items = items.filter(i => i.id !== item.id);
+          renderAll();
+          if (focusedCategoryId === cat.id) renderFocusModal(cat);
+          await deleteItemRemote(item);
+        });
+        tdDel.appendChild(btnDel);
+
+        tr.appendChild(tdSit); tr.appendChild(tdHow); tr.appendChild(tdRefs); tr.appendChild(tdDel);
+        tbody.appendChild(tr);
+      });
+
+      table.appendChild(tbody);
+      tableWrap.appendChild(table);
+      container.appendChild(tableWrap);
+
+      // Footer
+      const footer = document.createElement('div');
+      footer.className = 'flex items-center justify-between pt-1 gap-2';
+
+      const btnAddRow = document.createElement('button');
+      btnAddRow.className = 'text-xs px-2.5 py-1 rounded border hover:opacity-90 cursor-pointer';
+      btnAddRow.style.borderColor = 'var(--border)';
+      btnAddRow.style.background = 'var(--secondary)';
+      btnAddRow.textContent = '+ Agregar ejemplo';
+      btnAddRow.addEventListener('click', async (ev) => {
+        ev.stopPropagation();
+        const maxPos = catItems.reduce((m, it) => Math.max(m, it.position || 0), -1);
+        const newItem = {
+          id: uid('itm'),
+          category_id: cat.id,
+          position: maxPos + 1,
+          situation: '',
+          how_to_show: '',
+          refs: []
+        };
+        items.push(newItem);
+        renderAll();
+        if (focusedCategoryId === cat.id) renderFocusModal(cat);
+        await persistItem(newItem);
+      });
+
+      const color = COLORS[(cat.color_index || 0) % COLORS.length];
+      const colorBtn = document.createElement('button');
+      colorBtn.className = 'text-xs cursor-pointer flex items-center gap-1.5';
+      colorBtn.style.color = 'var(--muted)';
+      colorBtn.innerHTML = `<span class="w-2.5 h-2.5 rounded-full inline-block" style="background:${color}"></span> Cambiar color`;
+      colorBtn.addEventListener('click', async (ev) => {
+        ev.stopPropagation();
+        cat.color_index = ((cat.color_index || 0) + 1) % COLORS.length;
+        renderAll();
+        if (focusedCategoryId === cat.id) renderFocusModal(cat);
+        await persistCategory(cat);
+      });
+
+      footer.appendChild(btnAddRow);
+      footer.appendChild(colorBtn);
+      container.appendChild(footer);
+
+      return container;
+    }
+
+    // ==================== NODOS DE CATEGORÍAS ====================
+    function matchesSearch(cat) {
+      if (!searchQuery) return true;
+      const q = searchQuery.toLowerCase();
+      if ((cat.title || '').toLowerCase().includes(q)) return true;
+      return getItemsForCategory(cat.id).some(it =>
+        (it.situation || '').toLowerCase().includes(q) ||
+        (it.how_to_show || '').toLowerCase().includes(q) ||
+        (it.refs || []).some(r => (r.label || '').toLowerCase().includes(q) || (r.url || '').toLowerCase().includes(q))
+      );
+    }
+
+    function createNodeElement(cat) {
+      const expanded = Boolean(expandedMap[cat.id]);
+      const color = COLORS[(cat.color_index || 0) % COLORS.length];
+      const catItems = getItemsForCategory(cat.id);
+      const totalRefs = catItems.reduce((acc, it) => acc + (it.refs ? it.refs.length : 0), 0);
+
+      const card = document.createElement('div');
+      card.id = 'node-' + cat.id;
+      card.dataset.id = cat.id;
+      card.className = 'node-card absolute rounded-xl border shadow-sm' + (matchesSearch(cat) ? '' : ' dimmed');
+      card.style.left = (cat.x || 40) + 'px';
+      card.style.top = (cat.y || 40) + 'px';
+      card.style.width = expanded ? '610px' : '275px';
+      card.style.zIndex = '10';
+
+      const header = document.createElement('div');
+      header.className = 'px-3 py-2.5 flex items-center justify-between gap-2 cursor-grab active:cursor-grabbing select-none rounded-t-xl';
+      header.style.borderTop = `3px solid ${color}`;
+
+      const left = document.createElement('div');
+      left.className = 'flex items-center gap-2 min-w-0 flex-1';
+
+      const chevron = document.createElement('span');
+      chevron.className = 'text-xs transition-transform duration-150 shrink-0';
+      chevron.style.color = 'var(--muted)';
+      chevron.style.transform = expanded ? 'rotate(0deg)' : 'rotate(-90deg)';
+      chevron.textContent = '▼';
+
+      const titleInput = document.createElement('input');
+      titleInput.type = 'text';
+      titleInput.value = cat.title || '';
+      titleInput.dataset.fieldKey = 'cat:' + cat.id;
+      titleInput.className = 'cell-input text-sm font-semibold truncate';
+      titleInput.title = 'Clic para editar nombre';
+      titleInput.addEventListener('pointerdown', e => e.stopPropagation());
+      titleInput.addEventListener('click', e => e.stopPropagation());
+      titleInput.addEventListener('input', (e) => {
+        cat.title = e.target.value;
+        debounceSave('cat:' + cat.id, () => persistCategory(cat));
+      });
+
+      left.appendChild(chevron);
+      left.appendChild(titleInput);
+
+      const right = document.createElement('div');
+      right.className = 'flex items-center gap-1 shrink-0';
+
+      const badge = document.createElement('span');
+      badge.className = 'text-xs px-1.5 py-0.5 rounded tabular-nums';
+      badge.style.background = 'var(--secondary)';
+      badge.style.color = 'var(--muted)';
+      badge.textContent = String(catItems.length);
+      badge.title = `${catItems.length} ejemplos · ${totalRefs} referencias`;
+
+      const focusBtn = document.createElement('button');
+      focusBtn.className = 'p-1 rounded cursor-pointer text-xs leading-none';
+      focusBtn.style.color = 'var(--muted)';
+      focusBtn.title = 'Abrir tabla a pantalla completa';
+      focusBtn.textContent = '⤢';
+      focusBtn.addEventListener('pointerdown', e => e.stopPropagation());
+      focusBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        renderFocusModal(cat);
+      });
+
+      const linkBtn = document.createElement('button');
+      linkBtn.className = 'p-1 rounded cursor-pointer';
+      linkBtn.style.color = 'var(--muted)';
+      linkBtn.title = 'Unir con otra categoría';
+      linkBtn.innerHTML = '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>';
+      linkBtn.addEventListener('pointerdown', e => e.stopPropagation());
+      linkBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        setConnectMode(true, cat.id);
+      });
+
+      const delBtn = document.createElement('button');
+      delBtn.className = 'p-1 rounded cursor-pointer text-xs leading-none';
+      delBtn.style.color = 'var(--muted)';
+      delBtn.title = 'Eliminar categoría';
+      delBtn.textContent = '×';
+      delBtn.addEventListener('pointerdown', e => e.stopPropagation());
+      delBtn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        if (catItems.length > 0 && !confirm(`¿Eliminar "${cat.title}" y sus ${catItems.length} ejemplos?`)) return;
+        const catId = cat.id;
+        categories = categories.filter(c => c.id !== catId);
+        edges = edges.filter(ed => ed.from_id !== catId && ed.to_id !== catId);
+        items = items.filter(it => it.category_id !== catId);
+        if (connectSourceId === catId) setConnectMode(false);
+        renderAll();
+        await deleteCategoryRemote(catId);
+      });
+
+      right.appendChild(badge); right.appendChild(focusBtn); right.appendChild(linkBtn); right.appendChild(delBtn);
+      header.appendChild(left); header.appendChild(right);
+      card.appendChild(header);
+
+      // Drag + Click
+      let sx = 0, sy = 0, ox = 0, oy = 0, moved = false;
+      header.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        zCounter += 1;
+        card.style.zIndex = String(zCounter);
+        sx = e.clientX; sy = e.clientY;
+        ox = cat.x || 40; oy = cat.y || 40;
+        moved = false;
+
+        const onMove = (me) => {
+          const dx = me.clientX - sx;
+          const dy = me.clientY - sy;
+          if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
+            moved = true;
+            card.classList.add('dragging');
+            cat.x = Math.max(12, ox + dx);
+            cat.y = Math.max(12, oy + dy);
+            card.style.left = cat.x + 'px';
+            card.style.top = cat.y + 'px';
+            renderEdges();
+          }
+        };
+        const onUp = () => {
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerup', onUp);
+          card.classList.remove('dragging');
+          if (moved) persistCategory(cat);
+          else handleNodeClick(cat);
+        };
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
+      });
+
+      card.addEventListener('click', () => {
+        if (connectMode) handleConnectSelection(cat);
+      });
+
+      if (expanded) {
+        const body = document.createElement('div');
+        body.className = 'border-t p-2.5';
+        body.style.borderColor = 'var(--border)';
+        body.appendChild(buildEditableTable(cat, false));
+        card.appendChild(body);
+      } else {
+        const preview = document.createElement('div');
+        preview.className = 'px-3 pb-2.5 pt-0.5 text-xs flex items-center justify-between cursor-pointer';
+        preview.style.color = 'var(--muted)';
+        preview.innerHTML = `<span>Clic para bajar tabla</span><span class="tabular-nums">${totalRefs} refs</span>`;
+        preview.addEventListener('click', (e) => {
+          e.stopPropagation();
+          handleNodeClick(cat);
+        });
+        card.appendChild(preview);
+      }
+
+      return card;
+    }
+
+    function handleNodeClick(cat) {
+      if (connectMode) {
+        handleConnectSelection(cat);
+        return;
+      }
+      expandedMap[cat.id] = !expandedMap[cat.id];
+      saveExpandedMap();
+      renderAll();
+    }
+
+    function renderFocusModal(cat) {
+      focusedCategoryId = cat.id;
+      focusModalTitle.textContent = cat.title || 'Sin título';
+      focusModalDot.style.background = COLORS[(cat.color_index || 0) % COLORS.length];
+      focusModalBody.innerHTML = '';
+      focusModalBody.appendChild(buildEditableTable(cat, true));
+      focusModal.classList.remove('hidden');
+    }
+
+    function openLightbox(src, caption) {
+      lightboxImg.src = src;
+      lightboxCaption.textContent = caption || '';
+      lightboxOpenLink.href = src;
+      lightboxModal.classList.remove('hidden');
+    }
+
+    function openLinkModal(categoryId, itemId) {
+      activeTarget = { categoryId, itemId };
+      linkUrlInput.value = '';
+      linkLabelInput.value = '';
+      linkModal.classList.remove('hidden');
+      setTimeout(() => linkUrlInput.focus(), 40);
+    }
+
+    function renderAll() {
+      nodesLayer.innerHTML = '';
+      categories.forEach(c => nodesLayer.appendChild(createNodeElement(c)));
+      renderNodesHighlight();
+      emptyState.classList.toggle('hidden', categories.length > 0);
+
+      const anyCollapsed = categories.some(c => !expandedMap[c.id]);
+      btnToggleAll.textContent = anyCollapsed ? 'Desplegar todas' : 'Contraer todas';
+
+      const totalRefs = items.reduce((acc, i) => acc + (i.refs ? i.refs.length : 0), 0);
+      statsText.textContent = `${categories.length} categorías · ${items.length} ejemplos · ${totalRefs} refs`;
+
+      requestAnimationFrame(renderEdges);
+    }
+
+    // ==================== EVENTOS GLOBALES ====================
+    async function addNewCategory() {
+      const idx = categories.length;
+      const cat = {
+        id: uid('cat'),
+        title: 'Nueva categoría ' + (idx + 1),
+        color_index: idx % COLORS.length,
+        x: 50 + ((idx * 55) % 440),
+        y: 50 + ((idx * 45) % 280)
+      };
+      const firstItem = {
+        id: uid('itm'),
+        category_id: cat.id,
+        position: 0,
+        situation: '',
+        how_to_show: '',
+        refs: []
+      };
+      categories.push(cat);
+      items.push(firstItem);
+      expandedMap[cat.id] = true;
+      saveExpandedMap();
+      renderAll();
+      await persistCategory(cat);
+      await persistItem(firstItem);
+    }
+
+    document.getElementById('btnAddNode').addEventListener('click', addNewCategory);
+    document.getElementById('btnEmptyCreate').addEventListener('click', addNewCategory);
+    document.getElementById('btnEmptySeed').addEventListener('click', seedExampleBoard);
+
+    btnConnectMode.addEventListener('click', () => setConnectMode(!connectMode, null));
+    document.getElementById('btnCancelConnect').addEventListener('click', () => setConnectMode(false));
+
+    btnToggleAll.addEventListener('click', () => {
+      const shouldExpand = categories.some(c => !expandedMap[c.id]);
+      categories.forEach(c => expandedMap[c.id] = shouldExpand);
+      saveExpandedMap();
+      renderAll();
+    });
+
+    searchInput.addEventListener('input', (e) => {
+      searchQuery = e.target.value.trim();
+      renderAll();
+    });
+
+    document.getElementById('btnExport').addEventListener('click', () => {
+      const payload = { exportedAt: new Date().toISOString(), boardId: BOARD_ID, categories, edges, items };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `mapa-referencias-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    });
+
+    photoFileInput.addEventListener('change', (e) => {
+      if (!activeTarget || !e.target.files.length) return;
+      uploadPhotosToItem(activeTarget.categoryId, activeTarget.itemId, e.target.files);
+    });
+
+    // Modal Links
+    function closeLinkModal() { linkModal.classList.add('hidden'); }
+    document.getElementById('btnCloseLinkModal').addEventListener('click', closeLinkModal);
+    document.getElementById('btnCancelLink').addEventListener('click', closeLinkModal);
+    document.getElementById('btnSaveLink').addEventListener('click', async () => {
+      let url = linkUrlInput.value.trim();
+      if (!url || !activeTarget) return;
+      if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
+
+      const item = items.find(i => i.id === activeTarget.itemId);
+      if (item) {
+        const label = linkLabelInput.value.trim();
+        item.refs = [...(item.refs || []), {
+          id: uid('rf'),
+          type: 'link',
+          url,
+          label: label || detectPlatform(url).name
+        }];
+        renderAll();
+        if (focusedCategoryId === activeTarget.categoryId) {
+          const cat = categories.find(c => c.id === activeTarget.categoryId);
+          if (cat) renderFocusModal(cat);
+        }
+        await persistItem(item);
+      }
+      closeLinkModal();
+    });
+    linkUrlInput.addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('btnSaveLink').click(); });
+    linkLabelInput.addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('btnSaveLink').click(); });
+
+    // Lightbox & Focus Modal
+    document.getElementById('btnCloseLightbox').addEventListener('click', () => lightboxModal.classList.add('hidden'));
+    lightboxModal.addEventListener('click', e => { if (e.target === lightboxModal) lightboxModal.classList.add('hidden'); });
+    document.getElementById('btnCloseFocusModal').addEventListener('click', () => {
+      focusedCategoryId = null;
+      focusModal.classList.add('hidden');
+    });
+    focusModal.addEventListener('click', e => {
+      if (e.target === focusModal) { focusedCategoryId = null; focusModal.classList.add('hidden'); }
+    });
+
+    window.addEventListener('resize', renderEdges);
+
+    // ==================== AUTH Y ARRANQUE ====================
+    loginForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      loginError.classList.add('hidden');
+      btnLoginSubmit.disabled = true;
+      btnLoginSubmit.textContent = 'Entrando...';
+
+      const { error } = await sb.auth.signInWithPassword({
+        email: loginEmail.value.trim(),
+        password: loginPassword.value
+      });
+
+      btnLoginSubmit.disabled = false;
+      btnLoginSubmit.textContent = 'Entrar al tablero';
+
+      if (error) {
+        loginError.textContent = 'Email o contraseña incorrectos.';
+        loginError.classList.remove('hidden');
+      }
+    });
+
+    document.getElementById('btnLogout').addEventListener('click', async () => {
+      if (sb) await sb.auth.signOut();
+    });
+
+    function showAppForSession(user) {
+      currentUser = user;
+      authScreen.classList.add('hidden');
+      appShell.classList.remove('hidden');
+      userArea.classList.remove('hidden');
+      userArea.classList.add('flex');
+      userEmailBadge.textContent = user.email || '';
+      loadFromSupabase();
+    }
+
+    function showLoginScreen() {
+      currentUser = null;
+      if (realtimeChannel && sb) { sb.removeChannel(realtimeChannel); realtimeChannel = null; }
+      appShell.classList.add('hidden');
+      authScreen.classList.remove('hidden');
+    }
+
+    async function bootstrap() {
+      if (!isSupabaseConfigured) {
+        // Modo vista previa local
+        authScreen.classList.add('hidden');
+        appShell.classList.remove('hidden');
+        localBanner.classList.remove('hidden');
+        setSyncStatus('offline', 'Modo local (sin Supabase)');
+        const hasLocal = loadLocalFallback();
+        if (!hasLocal) await seedExampleBoard();
+        else renderAll();
+        return;
+      }
+
+      sb = window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY);
+
+      const { data: { session } } = await sb.auth.getSession();
+      if (session && session.user) showAppForSession(session.user);
+      else showLoginScreen();
+
+      sb.auth.onAuthStateChange((_event, session) => {
+        if (session && session.user) {
+          if (!currentUser || currentUser.id !== session.user.id) showAppForSession(session.user);
+        } else {
+          showLoginScreen();
+        }
+      });
+    }
+
+    bootstrap();
+  </script>
+</body>
+</html>
