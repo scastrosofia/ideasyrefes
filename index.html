@@ -112,6 +112,70 @@
       background: color-mix(in srgb, var(--primary) 8%, transparent);
       border-radius: 8px;
     }
+
+    .print-only {
+      display: none;
+    }
+
+    @media print {
+      @page {
+        margin: 14mm;
+      }
+      html, html.dark {
+        --bg: #ffffff !important;
+        --card: #ffffff !important;
+        --fg: #111827 !important;
+        --muted: #4b5563 !important;
+        --border: #d1d5db !important;
+        --secondary: #f3f4f6 !important;
+        --link: #1d4ed8 !important;
+      }
+      body {
+        background: #ffffff !important;
+        color: #111827 !important;
+      }
+      .no-print,
+      header,
+      #localBanner,
+      #statusBar,
+      #helpBar,
+      #viewport,
+      #authScreen,
+      #linkModal,
+      #lightboxModal,
+      #focusModal,
+      #toast {
+        display: none !important;
+      }
+      #appShell {
+        display: block !important;
+        min-height: auto !important;
+      }
+      #docView {
+        display: block !important;
+        overflow: visible !important;
+        background: #ffffff !important;
+      }
+      #docContainer {
+        max-width: 100% !important;
+        padding: 0 !important;
+      }
+      .print-only {
+        display: block !important;
+      }
+      .doc-item-card {
+        break-inside: avoid;
+        page-break-inside: avoid;
+        box-shadow: none !important;
+      }
+      .doc-section {
+        break-inside: auto;
+      }
+      .doc-section-header {
+        break-after: avoid;
+        page-break-after: avoid;
+      }
+    }
   </style>
 </head>
 <body class="min-h-screen flex flex-col m-0 p-0 antialiased">
@@ -176,9 +240,21 @@
 
       <!-- Controles -->
       <div class="flex flex-wrap items-center gap-1.5">
+        <!-- Selector Mapa / Documento -->
+        <div class="inline-flex rounded-md border p-0.5 text-xs" style="background: var(--bg); border-color: var(--border);" role="group" aria-label="Cambiar vista">
+          <button id="btnViewMap" type="button" class="px-2.5 py-1 rounded font-medium cursor-pointer transition"
+            style="background: var(--primary); color: var(--primary-fg);">
+            Mapa
+          </button>
+          <button id="btnViewDoc" type="button" class="px-2.5 py-1 rounded font-medium cursor-pointer transition"
+            style="background: transparent; color: var(--muted);">
+            Documento
+          </button>
+        </div>
+
         <div class="relative">
           <input id="searchInput" type="search" placeholder="Buscar..."
-            class="text-xs pl-2.5 pr-2 py-1.5 rounded-md border outline-none w-32 sm:w-44"
+            class="text-xs pl-2.5 pr-2 py-1.5 rounded-md border outline-none w-28 sm:w-40"
             style="background: var(--bg); border-color: var(--border); color: var(--fg);" />
         </div>
 
@@ -198,10 +274,33 @@
           Desplegar todas
         </button>
 
-        <button id="btnExport" class="px-2.5 py-1.5 rounded-md text-xs border hover:opacity-90 cursor-pointer hidden md:inline-flex"
-          style="background: var(--card); border-color: var(--border); color: var(--muted);" title="Descargar copia de respaldo JSON">
-          Respaldo
-        </button>
+        <!-- Menú Exportar (PDF / Markdown / JSON) -->
+        <div class="relative" id="exportMenuWrap">
+          <button id="btnExportMenu" type="button" class="px-2.5 py-1.5 rounded-md text-xs font-medium border hover:opacity-90 cursor-pointer flex items-center gap-1"
+            style="background: var(--card); border-color: var(--border); color: var(--fg);" title="Descargar como PDF, Markdown o JSON">
+            Exportar <span class="text-[10px]">▾</span>
+          </button>
+          <div id="exportDropdown" class="hidden absolute right-0 mt-1.5 w-52 rounded-xl border shadow-xl py-1 z-50 text-xs"
+            style="background: var(--card); border-color: var(--border);">
+            <button id="btnExportPdf" type="button" class="w-full text-left px-3 py-2 hover:opacity-80 cursor-pointer flex items-center justify-between" style="color: var(--fg);">
+              <span>Descargar PDF</span>
+              <span class="text-[10px] px-1.5 py-0.5 rounded" style="background: var(--secondary); color: var(--muted);">.pdf</span>
+            </button>
+            <button id="btnExportMd" type="button" class="w-full text-left px-3 py-2 hover:opacity-80 cursor-pointer flex items-center justify-between" style="color: var(--fg);">
+              <span>Descargar Markdown</span>
+              <span class="text-[10px] px-1.5 py-0.5 rounded" style="background: var(--secondary); color: var(--muted);">.md</span>
+            </button>
+            <button id="btnCopyMd" type="button" class="w-full text-left px-3 py-2 hover:opacity-80 cursor-pointer flex items-center justify-between" style="color: var(--fg);">
+              <span>Copiar Markdown</span>
+              <span class="text-[10px]" style="color: var(--muted);">Notion/Docs</span>
+            </button>
+            <div class="my-1 border-t" style="border-color: var(--border);"></div>
+            <button id="btnExportJson" type="button" class="w-full text-left px-3 py-2 hover:opacity-80 cursor-pointer flex items-center justify-between" style="color: var(--muted);">
+              <span>Respaldo completo</span>
+              <span class="text-[10px]">.json</span>
+            </button>
+          </div>
+        </div>
 
         <button id="btnTheme" class="px-2 py-1.5 rounded-md text-xs border hover:opacity-90 cursor-pointer"
           style="background: var(--card); border-color: var(--border); color: var(--fg);" title="Cambiar tema claro/oscuro">
@@ -232,13 +331,13 @@
     </div>
 
     <!-- Barra de ayuda rápida -->
-    <div class="border-b px-3 sm:px-4 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+    <div id="helpBar" class="border-b px-3 sm:px-4 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs"
       style="background: var(--card); border-color: var(--border); color: var(--muted);">
-      <span>Tip: podés <strong>pegar capturas con Ctrl+V</strong> o arrastrar fotos directo sobre cualquier fila · Clic en <strong>⤢</strong> para editar a pantalla completa.</span>
+      <span id="helpTipText">Tip: podés <strong>pegar capturas con Ctrl+V</strong> o arrastrar fotos directo sobre cualquier fila · Clic en <strong>⤢</strong> para editar a pantalla completa.</span>
       <span id="statsText" class="tabular-nums"></span>
     </div>
 
-    <!-- Lienzo interactivo -->
+    <!-- Lienzo interactivo (Vista Mapa) -->
     <main id="viewport" class="flex-1 overflow-auto canvas-grid relative">
       <!-- Estado vacío inicial -->
       <div id="emptyState" class="hidden absolute inset-0 z-20 flex items-center justify-center p-6 pointer-events-none">
@@ -274,6 +373,11 @@
         <div id="nodesLayer" class="relative z-10 w-full h-full"></div>
       </div>
     </main>
+
+    <!-- Vista Documento (organizada por flujo de conexiones + editable + lista para PDF) -->
+    <section id="docView" class="hidden flex-1 overflow-y-auto" style="background: var(--bg);">
+      <div id="docContainer" class="max-w-4xl mx-auto px-4 sm:px-8 py-6 sm:py-8 space-y-6"></div>
+    </section>
   </div>
 
   <!-- Input oculto para fotos -->
@@ -350,6 +454,7 @@
     const LOCAL_STORAGE_KEY = 'mapa_equipo_local_' + BOARD_ID;
     const EXPANDED_STORAGE_KEY = 'mapa_equipo_expanded_' + BOARD_ID;
     const THEME_STORAGE_KEY = 'mapa_equipo_theme';
+    const VIEW_STORAGE_KEY = 'mapa_equipo_view_' + BOARD_ID;
 
     const isSupabaseConfigured = Boolean(
       CFG.SUPABASE_URL &&
@@ -378,6 +483,7 @@
     let activeTarget = null; // { categoryId, itemId }
     let focusedCategoryId = null;
     let searchQuery = '';
+    let viewMode = loadViewMode(); // 'map' | 'doc'
 
     // Elementos DOM
     const authScreen = document.getElementById('authScreen');
@@ -393,7 +499,17 @@
     const syncDot = document.getElementById('syncDot');
     const syncText = document.getElementById('syncText');
     const statsText = document.getElementById('statsText');
+    const helpTipText = document.getElementById('helpTipText');
     const emptyState = document.getElementById('emptyState');
+
+    const viewport = document.getElementById('viewport');
+    const docView = document.getElementById('docView');
+    const docContainer = document.getElementById('docContainer');
+    const btnViewMap = document.getElementById('btnViewMap');
+    const btnViewDoc = document.getElementById('btnViewDoc');
+    const btnExportMenu = document.getElementById('btnExportMenu');
+    const exportDropdown = document.getElementById('exportDropdown');
+    const exportMenuWrap = document.getElementById('exportMenuWrap');
 
     const stage = document.getElementById('stage');
     const nodesLayer = document.getElementById('nodesLayer');
@@ -468,6 +584,88 @@
 
     function saveExpandedMap() {
       try { localStorage.setItem(EXPANDED_STORAGE_KEY, JSON.stringify(expandedMap)); } catch (e) {}
+    }
+
+    function loadViewMode() {
+      try {
+        const v = localStorage.getItem(VIEW_STORAGE_KEY);
+        return v === 'doc' ? 'doc' : 'map';
+      } catch (e) { return 'map'; }
+    }
+
+    function setViewMode(mode) {
+      viewMode = mode === 'doc' ? 'doc' : 'map';
+      try { localStorage.setItem(VIEW_STORAGE_KEY, viewMode); } catch (e) {}
+      if (viewMode === 'doc' && connectMode) setConnectMode(false);
+      applyViewModeUI();
+      renderAll();
+    }
+
+    function applyViewModeUI() {
+      const isDoc = viewMode === 'doc';
+      viewport.classList.toggle('hidden', isDoc);
+      docView.classList.toggle('hidden', !isDoc);
+      btnConnectMode.classList.toggle('hidden', isDoc);
+      btnToggleAll.classList.toggle('hidden', isDoc);
+
+      btnViewMap.style.background = isDoc ? 'transparent' : 'var(--primary)';
+      btnViewMap.style.color = isDoc ? 'var(--muted)' : 'var(--primary-fg)';
+      btnViewDoc.style.background = isDoc ? 'var(--primary)' : 'transparent';
+      btnViewDoc.style.color = isDoc ? 'var(--primary-fg)' : 'var(--muted)';
+
+      helpTipText.innerHTML = isDoc
+        ? 'Vista Documento: ordenada automáticamente según las conexiones del mapa · Todo es editable y listo para exportar a <strong>PDF</strong> o <strong>Markdown</strong>.'
+        : 'Tip: podés <strong>pegar capturas con Ctrl+V</strong> o arrastrar fotos directo sobre cualquier fila · Clic en <strong>⤢</strong> para editar a pantalla completa.';
+    }
+
+    // Ordena categorías de forma lógica siguiendo las flechas (orden topológico) y luego por posición visual
+    function getOrderedCategories() {
+      const byVisual = (a, b) => (a.y || 0) - (b.y || 0) || (a.x || 0) - (b.x || 0);
+      const idMap = new Map(categories.map(c => [c.id, c]));
+      const inDeg = new Map(categories.map(c => [c.id, 0]));
+      const adj = new Map(categories.map(c => [c.id, []]));
+
+      edges.forEach(e => {
+        if (idMap.has(e.from_id) && idMap.has(e.to_id) && e.from_id !== e.to_id) {
+          adj.get(e.from_id).push(e.to_id);
+          inDeg.set(e.to_id, (inDeg.get(e.to_id) || 0) + 1);
+        }
+      });
+
+      const queue = categories.filter(c => (inDeg.get(c.id) || 0) === 0).sort(byVisual);
+      const ordered = [];
+      const visited = new Set();
+
+      while (queue.length) {
+        const cur = queue.shift();
+        if (visited.has(cur.id)) continue;
+        visited.add(cur.id);
+        ordered.push(cur);
+
+        const neighbors = (adj.get(cur.id) || [])
+          .map(nid => idMap.get(nid))
+          .filter(Boolean)
+          .sort(byVisual);
+
+        neighbors.forEach(nb => {
+          inDeg.set(nb.id, (inDeg.get(nb.id) || 1) - 1);
+          if (inDeg.get(nb.id) <= 0 && !visited.has(nb.id)) {
+            queue.push(nb);
+            queue.sort(byVisual);
+          }
+        });
+      }
+
+      // Si hubo ciclos, sumar las restantes en orden visual
+      const remaining = categories.filter(c => !visited.has(c.id)).sort(byVisual);
+      return [...ordered, ...remaining];
+    }
+
+    function getCategoryConnections(catId) {
+      const idMap = new Map(categories.map(c => [c.id, c]));
+      const incoming = edges.filter(e => e.to_id === catId).map(e => idMap.get(e.from_id)).filter(Boolean);
+      const outgoing = edges.filter(e => e.from_id === catId).map(e => idMap.get(e.to_id)).filter(Boolean);
+      return { incoming, outgoing };
     }
 
     function autoGrow(el) {
@@ -801,7 +999,8 @@
             if (idx === -1) edges.push(rec);
             else edges[idx] = rec;
           }
-          renderEdges();
+          if (viewMode === 'doc') renderDocView();
+          else renderEdges();
         })
         .on('postgres_changes', { event: '*', schema: 'public', table: 'items', filter: `board_id=eq.${BOARD_ID}` }, async (payload) => {
           if (payload.eventType === 'DELETE') {
@@ -1531,7 +1730,603 @@
       setTimeout(() => linkUrlInput.focus(), 40);
     }
 
+    // ==================== VISTA DOCUMENTO ====================
+    function renderDocView() {
+      docContainer.innerHTML = '';
+      const orderedAll = getOrderedCategories();
+      const ordered = orderedAll.filter(matchesSearch);
+
+      if (categories.length === 0) {
+        docContainer.innerHTML = `
+          <div class="rounded-2xl border p-8 text-center space-y-4" style="background: var(--card); border-color: var(--border);">
+            <div class="text-2xl">✦</div>
+            <div class="space-y-1">
+              <h2 class="text-base font-semibold">El documento está vacío</h2>
+              <p class="text-xs" style="color: var(--muted);">Creá tu primera categoría o cargá el ejemplo inicial para empezar.</p>
+            </div>
+            <div class="flex flex-wrap items-center justify-center gap-2 pt-1">
+              <button id="docEmptyCreate" class="px-3.5 py-2 rounded-lg text-xs font-medium cursor-pointer" style="background: var(--primary); color: var(--primary-fg);">+ Primera categoría</button>
+              <button id="docEmptySeed" class="px-3.5 py-2 rounded-lg text-xs font-medium border cursor-pointer" style="background: var(--secondary); border-color: var(--border); color: var(--fg);">Cargar ejemplo inicial</button>
+            </div>
+          </div>
+        `;
+        document.getElementById('docEmptyCreate').addEventListener('click', addNewCategory);
+        document.getElementById('docEmptySeed').addEventListener('click', seedExampleBoard);
+        return;
+      }
+
+      const totalRefs = items.reduce((acc, i) => acc + (i.refs ? i.refs.length : 0), 0);
+      const todayStr = new Date().toLocaleDateString('es-AR', { year: 'numeric', month: 'long', day: 'numeric' });
+
+      // Portada / Encabezado del documento
+      const docHeader = document.createElement('div');
+      docHeader.className = 'rounded-2xl border p-5 sm:p-6 space-y-4';
+      docHeader.style.background = 'var(--card)';
+      docHeader.style.borderColor = 'var(--border)';
+
+      const topRow = document.createElement('div');
+      topRow.className = 'flex flex-wrap items-start justify-between gap-3';
+      topRow.innerHTML = `
+        <div class="space-y-1">
+          <h1 class="text-xl sm:text-2xl font-bold tracking-tight">${escapeHtml(CFG.APP_TITLE || 'Mapa de Situaciones y Referencias')}</h1>
+          <p class="text-xs" style="color: var(--muted);">${todayStr} · ${categories.length} categorías · ${items.length} ejemplos · ${totalRefs} referencias</p>
+        </div>
+        <div class="no-print flex flex-wrap items-center gap-1.5">
+          <button id="docQuickPdf" type="button" class="px-2.5 py-1.5 rounded-md text-xs font-medium cursor-pointer hover:opacity-90" style="background: var(--primary); color: var(--primary-fg);">Descargar PDF</button>
+          <button id="docQuickMd" type="button" class="px-2.5 py-1.5 rounded-md text-xs font-medium border cursor-pointer hover:opacity-90" style="background: var(--secondary); border-color: var(--border); color: var(--fg);">Descargar .md</button>
+        </div>
+      `;
+      docHeader.appendChild(topRow);
+
+      // Índice / Tabla de contenidos
+      if (ordered.length > 0) {
+        const toc = document.createElement('div');
+        toc.className = 'pt-3 border-t space-y-2';
+        toc.style.borderColor = 'var(--border)';
+
+        const tocTitle = document.createElement('div');
+        tocTitle.className = 'text-xs font-semibold uppercase tracking-wide';
+        tocTitle.style.color = 'var(--muted)';
+        tocTitle.textContent = 'Índice organizado';
+        toc.appendChild(tocTitle);
+
+        const tocList = document.createElement('div');
+        tocList.className = 'flex flex-wrap gap-2';
+        ordered.forEach((cat, idx) => {
+          const color = COLORS[(cat.color_index || 0) % COLORS.length];
+          const count = getItemsForCategory(cat.id).length;
+          const a = document.createElement('a');
+          a.href = '#doc-cat-' + cat.id;
+          a.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs hover:opacity-85 transition';
+          a.style.borderColor = 'var(--border)';
+          a.style.background = 'var(--bg)';
+          a.style.color = 'var(--fg)';
+          a.innerHTML = `<span class="w-2 h-2 rounded-full shrink-0" style="background:${color}"></span><span class="font-medium">${idx + 1}. ${escapeHtml(cat.title || 'Sin título')}</span><span style="color:var(--muted)">(${count})</span>`;
+          tocList.appendChild(a);
+        });
+        toc.appendChild(tocList);
+        docHeader.appendChild(toc);
+      }
+
+      docContainer.appendChild(docHeader);
+
+      const qPdf = document.getElementById('docQuickPdf');
+      const qMd = document.getElementById('docQuickMd');
+      if (qPdf) qPdf.addEventListener('click', exportToPdf);
+      if (qMd) qMd.addEventListener('click', exportToMarkdownFile);
+
+      if (ordered.length === 0) {
+        const noMatch = document.createElement('div');
+        noMatch.className = 'rounded-xl border p-6 text-center text-xs';
+        noMatch.style.background = 'var(--card)';
+        noMatch.style.borderColor = 'var(--border)';
+        noMatch.style.color = 'var(--muted)';
+        noMatch.textContent = `No hay coincidencias para "${searchQuery}".`;
+        docContainer.appendChild(noMatch);
+        return;
+      }
+
+      // Secciones por categoría
+      ordered.forEach((cat, catIdx) => {
+        const color = COLORS[(cat.color_index || 0) % COLORS.length];
+        const catItems = getItemsForCategory(cat.id);
+        const { incoming, outgoing } = getCategoryConnections(cat.id);
+
+        const section = document.createElement('article');
+        section.id = 'doc-cat-' + cat.id;
+        section.className = 'doc-section space-y-3';
+
+        // Cabecera de categoría
+        const secHead = document.createElement('div');
+        secHead.className = 'doc-section-header flex flex-wrap items-center justify-between gap-2 pb-2 border-b-2';
+        secHead.style.borderColor = color;
+
+        const headLeft = document.createElement('div');
+        headLeft.className = 'flex items-center gap-2.5 flex-1 min-w-[200px]';
+
+        const numPill = document.createElement('span');
+        numPill.className = 'w-6 h-6 rounded-md text-xs font-bold flex items-center justify-center shrink-0 text-white';
+        numPill.style.background = color;
+        numPill.textContent = String(catIdx + 1);
+
+        const titleInput = document.createElement('input');
+        titleInput.type = 'text';
+        titleInput.value = cat.title || '';
+        titleInput.dataset.fieldKey = 'cat:' + cat.id;
+        titleInput.className = 'no-print cell-input text-base sm:text-lg font-bold';
+        titleInput.addEventListener('input', (e) => {
+          cat.title = e.target.value;
+          titlePrint.textContent = cat.title || 'Sin título';
+          debounceSave('cat:' + cat.id, () => persistCategory(cat));
+        });
+
+        const titlePrint = document.createElement('h2');
+        titlePrint.className = 'print-only text-lg font-bold';
+        titlePrint.textContent = cat.title || 'Sin título';
+
+        headLeft.appendChild(numPill);
+        headLeft.appendChild(titleInput);
+        headLeft.appendChild(titlePrint);
+
+        const headRight = document.createElement('div');
+        headRight.className = 'no-print flex items-center gap-1.5 shrink-0';
+
+        const btnColor = document.createElement('button');
+        btnColor.className = 'text-xs px-2 py-1 rounded border cursor-pointer flex items-center gap-1';
+        btnColor.style.borderColor = 'var(--border)';
+        btnColor.style.background = 'var(--card)';
+        btnColor.style.color = 'var(--muted)';
+        btnColor.innerHTML = `<span class="w-2.5 h-2.5 rounded-full" style="background:${color}"></span> Color`;
+        btnColor.addEventListener('click', async () => {
+          cat.color_index = ((cat.color_index || 0) + 1) % COLORS.length;
+          renderAll();
+          await persistCategory(cat);
+        });
+
+        const btnDelCat = document.createElement('button');
+        btnDelCat.className = 'text-xs px-2 py-1 rounded border cursor-pointer';
+        btnDelCat.style.borderColor = 'var(--border)';
+        btnDelCat.style.background = 'var(--card)';
+        btnDelCat.style.color = 'var(--muted)';
+        btnDelCat.textContent = 'Eliminar';
+        btnDelCat.addEventListener('click', async () => {
+          if (catItems.length > 0 && !confirm(`¿Eliminar "${cat.title}" y sus ${catItems.length} ejemplos?`)) return;
+          const catId = cat.id;
+          categories = categories.filter(c => c.id !== catId);
+          edges = edges.filter(ed => ed.from_id !== catId && ed.to_id !== catId);
+          items = items.filter(it => it.category_id !== catId);
+          renderAll();
+          await deleteCategoryRemote(catId);
+        });
+
+        headRight.appendChild(btnColor);
+        headRight.appendChild(btnDelCat);
+
+        secHead.appendChild(headLeft);
+        secHead.appendChild(headRight);
+        section.appendChild(secHead);
+
+        // Relaciones del mapa conceptual
+        if (incoming.length > 0 || outgoing.length > 0) {
+          const relBar = document.createElement('div');
+          relBar.className = 'flex flex-wrap items-center gap-x-4 gap-y-1 text-xs';
+          relBar.style.color = 'var(--muted)';
+
+          if (incoming.length > 0) {
+            const span = document.createElement('span');
+            span.innerHTML = '↳ Viene de: ' + incoming.map(c => `<a href="#doc-cat-${c.id}" class="underline hover:opacity-80" style="color:var(--fg)">${escapeHtml(c.title)}</a>`).join(', ');
+            relBar.appendChild(span);
+          }
+          if (outgoing.length > 0) {
+            const span = document.createElement('span');
+            span.innerHTML = '→ Conecta con: ' + outgoing.map(c => `<a href="#doc-cat-${c.id}" class="underline hover:opacity-80" style="color:var(--fg)">${escapeHtml(c.title)}</a>`).join(', ');
+            relBar.appendChild(span);
+          }
+          section.appendChild(relBar);
+        }
+
+        // Tarjetas de ejemplos
+        const itemsWrap = document.createElement('div');
+        itemsWrap.className = 'space-y-3';
+
+        catItems.forEach((item, iIdx) => {
+          const card = document.createElement('div');
+          card.className = 'doc-item-card rounded-xl border p-4 space-y-3';
+          card.style.background = 'var(--card)';
+          card.style.borderColor = 'var(--border)';
+
+          // Pegar foto con Ctrl+V sobre cualquier parte del ejemplo
+          card.addEventListener('paste', (ev) => {
+            const clipItems = ev.clipboardData && ev.clipboardData.items;
+            if (!clipItems) return;
+            const imgFiles = [];
+            for (const ci of clipItems) {
+              if (ci.type && ci.type.startsWith('image/')) {
+                const f = ci.getAsFile();
+                if (f) imgFiles.push(f);
+              }
+            }
+            if (imgFiles.length) {
+              ev.preventDefault();
+              uploadPhotosToItem(cat.id, item.id, imgFiles);
+            }
+          });
+
+          // Encabezado del ejemplo
+          const itemTop = document.createElement('div');
+          itemTop.className = 'flex items-center justify-between gap-2';
+          itemTop.innerHTML = `<span class="text-xs font-semibold uppercase tracking-wide" style="color: var(--muted);">Ejemplo ${iIdx + 1}</span>`;
+
+          const btnDelItem = document.createElement('button');
+          btnDelItem.className = 'no-print text-xs px-1.5 py-0.5 rounded cursor-pointer hover:opacity-80';
+          btnDelItem.style.color = 'var(--muted)';
+          btnDelItem.textContent = '× Borrar';
+          btnDelItem.addEventListener('click', async () => {
+            items = items.filter(i => i.id !== item.id);
+            renderAll();
+            await deleteItemRemote(item);
+          });
+          itemTop.appendChild(btnDelItem);
+          card.appendChild(itemTop);
+
+          // Grilla 2 columnas: Situación + Cómo mostrarlo
+          const grid = document.createElement('div');
+          grid.className = 'grid grid-cols-1 sm:grid-cols-2 gap-4';
+
+          // Bloque Situación
+          const colSit = document.createElement('div');
+          colSit.className = 'space-y-1';
+          colSit.innerHTML = `<div class="text-xs font-semibold" style="color: var(--muted);">Ejemplo de situación</div>`;
+          const taSit = document.createElement('textarea');
+          taSit.rows = 2;
+          taSit.value = item.situation || '';
+          taSit.placeholder = 'Describí la situación...';
+          taSit.dataset.fieldKey = 'sit:' + item.id;
+          taSit.className = 'no-print cell-textarea text-sm p-1.5 rounded-lg border';
+          taSit.style.borderColor = 'var(--border)';
+          taSit.style.background = 'var(--bg)';
+          const printSit = document.createElement('div');
+          printSit.className = 'print-only text-sm whitespace-pre-wrap leading-relaxed';
+          printSit.textContent = item.situation || '—';
+          taSit.addEventListener('input', (e) => {
+            item.situation = e.target.value;
+            printSit.textContent = item.situation || '—';
+            autoGrow(taSit);
+            debounceSave('item:' + item.id, () => persistItem(item));
+          });
+          colSit.appendChild(taSit);
+          colSit.appendChild(printSit);
+          setTimeout(() => autoGrow(taSit), 0);
+
+          // Bloque Cómo mostrarlo
+          const colHow = document.createElement('div');
+          colHow.className = 'space-y-1';
+          colHow.innerHTML = `<div class="text-xs font-semibold" style="color: var(--muted);">Cómo mostrarlo</div>`;
+          const taHow = document.createElement('textarea');
+          taHow.rows = 2;
+          taHow.value = item.how_to_show || '';
+          taHow.placeholder = 'Cómo contarlo o ilustrarlo...';
+          taHow.dataset.fieldKey = 'how:' + item.id;
+          taHow.className = 'no-print cell-textarea text-sm p-1.5 rounded-lg border';
+          taHow.style.borderColor = 'var(--border)';
+          taHow.style.background = 'var(--bg)';
+          const printHow = document.createElement('div');
+          printHow.className = 'print-only text-sm whitespace-pre-wrap leading-relaxed';
+          printHow.textContent = item.how_to_show || '—';
+          taHow.addEventListener('input', (e) => {
+            item.how_to_show = e.target.value;
+            printHow.textContent = item.how_to_show || '—';
+            autoGrow(taHow);
+            debounceSave('item:' + item.id, () => persistItem(item));
+          });
+          colHow.appendChild(taHow);
+          colHow.appendChild(printHow);
+          setTimeout(() => autoGrow(taHow), 0);
+
+          grid.appendChild(colSit);
+          grid.appendChild(colHow);
+          card.appendChild(grid);
+
+          // Bloque Referencias visuales
+          const refsBlock = document.createElement('div');
+          refsBlock.className = 'pt-2 border-t space-y-2 transition';
+          refsBlock.style.borderColor = 'var(--border)';
+
+          refsBlock.addEventListener('dragover', (ev) => {
+            if (ev.dataTransfer && Array.from(ev.dataTransfer.types).includes('Files')) {
+              ev.preventDefault();
+              refsBlock.classList.add('drop-active');
+            }
+          });
+          refsBlock.addEventListener('dragleave', () => refsBlock.classList.remove('drop-active'));
+          refsBlock.addEventListener('drop', (ev) => {
+            ev.preventDefault();
+            refsBlock.classList.remove('drop-active');
+            if (ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files.length) {
+              uploadPhotosToItem(cat.id, item.id, ev.dataTransfer.files);
+            }
+          });
+
+          const refs = Array.isArray(item.refs) ? item.refs : [];
+          const photos = refs.filter(r => r.type === 'photo');
+          const links = refs.filter(r => r.type === 'link');
+
+          const refsHead = document.createElement('div');
+          refsHead.className = 'flex items-center justify-between gap-2';
+          refsHead.innerHTML = `<span class="text-xs font-semibold" style="color: var(--muted);">Referencias visuales (${refs.length})</span>`;
+
+          const refsBtns = document.createElement('div');
+          refsBtns.className = 'no-print flex items-center gap-1.5';
+
+          const bPhoto = document.createElement('button');
+          bPhoto.type = 'button';
+          bPhoto.className = 'text-xs px-2 py-0.5 rounded border cursor-pointer hover:opacity-90';
+          bPhoto.style.borderColor = 'var(--border)';
+          bPhoto.style.background = 'var(--secondary)';
+          bPhoto.textContent = '+ Foto';
+          bPhoto.addEventListener('click', () => {
+            activeTarget = { categoryId: cat.id, itemId: item.id };
+            photoFileInput.value = '';
+            photoFileInput.click();
+          });
+
+          const bLink = document.createElement('button');
+          bLink.type = 'button';
+          bLink.className = 'text-xs px-2 py-0.5 rounded border cursor-pointer hover:opacity-90';
+          bLink.style.borderColor = 'var(--border)';
+          bLink.style.background = 'var(--card)';
+          bLink.textContent = '+ Link';
+          bLink.addEventListener('click', () => openLinkModal(cat.id, item.id));
+
+          refsBtns.appendChild(bPhoto);
+          refsBtns.appendChild(bLink);
+          refsHead.appendChild(refsBtns);
+          refsBlock.appendChild(refsHead);
+
+          if (photos.length > 0) {
+            const photoRow = document.createElement('div');
+            photoRow.className = 'flex flex-wrap gap-2.5';
+            photos.forEach(ref => {
+              const src = resolvePhotoSrc(ref);
+              const fig = document.createElement('div');
+              fig.className = 'relative group/img w-32 rounded-lg overflow-hidden border';
+              fig.style.borderColor = 'var(--border)';
+              fig.style.background = 'var(--bg)';
+
+              const img = document.createElement('img');
+              img.src = src;
+              img.alt = ref.label || 'Foto';
+              img.className = 'w-32 h-24 object-cover cursor-pointer hover:opacity-90';
+              img.addEventListener('click', () => openLightbox(src, ref.label));
+
+              const cap = document.createElement('div');
+              cap.className = 'px-1.5 py-1 text-[11px] truncate';
+              cap.style.color = 'var(--muted)';
+              cap.textContent = ref.label || 'Foto';
+
+              const rm = document.createElement('button');
+              rm.className = 'no-print absolute top-1 right-1 w-5 h-5 rounded-full bg-black/75 text-white text-xs leading-none flex items-center justify-center opacity-0 group-hover/img:opacity-100 cursor-pointer';
+              rm.textContent = '×';
+              rm.title = 'Quitar foto';
+              rm.addEventListener('click', () => removeRefFromItem(cat.id, item.id, ref));
+
+              fig.appendChild(img);
+              fig.appendChild(cap);
+              fig.appendChild(rm);
+              photoRow.appendChild(fig);
+            });
+            refsBlock.appendChild(photoRow);
+          }
+
+          if (links.length > 0) {
+            const linksList = document.createElement('div');
+            linksList.className = 'flex flex-wrap gap-1.5';
+            links.forEach(ref => {
+              const plat = detectPlatform(ref.url);
+              const chip = document.createElement('div');
+              chip.className = 'inline-flex items-center gap-1.5 pl-1.5 pr-2 py-1 rounded-full border text-xs';
+              chip.style.borderColor = 'var(--border)';
+              chip.style.background = 'var(--bg)';
+
+              const dot = document.createElement('span');
+              dot.className = 'text-[10px] font-bold px-1 rounded text-white shrink-0';
+              dot.style.background = plat.color;
+              dot.textContent = plat.icon;
+
+              const a = document.createElement('a');
+              a.href = ref.url;
+              a.target = '_blank';
+              a.rel = 'noopener noreferrer';
+              a.className = 'hover:underline';
+              a.style.color = 'var(--link)';
+              a.textContent = ref.label || plat.name;
+
+              const urlHint = document.createElement('span');
+              urlHint.className = 'print-only text-[10px]';
+              urlHint.style.color = 'var(--muted)';
+              urlHint.textContent = `(${ref.url})`;
+
+              const rm = document.createElement('button');
+              rm.className = 'no-print cursor-pointer leading-none ml-0.5';
+              rm.style.color = 'var(--muted)';
+              rm.textContent = '×';
+              rm.title = 'Quitar link';
+              rm.addEventListener('click', () => removeRefFromItem(cat.id, item.id, ref));
+
+              chip.appendChild(dot); chip.appendChild(a); chip.appendChild(urlHint); chip.appendChild(rm);
+              linksList.appendChild(chip);
+            });
+            refsBlock.appendChild(linksList);
+          }
+
+          if (refs.length === 0) {
+            const emptyRef = document.createElement('div');
+            emptyRef.className = 'text-xs italic';
+            emptyRef.style.color = 'var(--muted)';
+            emptyRef.textContent = 'Sin fotos ni links todavía (podés arrastrar una imagen o pegar con Ctrl+V).';
+            refsBlock.appendChild(emptyRef);
+          }
+
+          card.appendChild(refsBlock);
+          itemsWrap.appendChild(card);
+        });
+
+        section.appendChild(itemsWrap);
+
+        const addRowBtn = document.createElement('button');
+        addRowBtn.type = 'button';
+        addRowBtn.className = 'no-print text-xs px-3 py-1.5 rounded-lg border cursor-pointer hover:opacity-90';
+        addRowBtn.style.borderColor = 'var(--border)';
+        addRowBtn.style.background = 'var(--card)';
+        addRowBtn.style.color = 'var(--fg)';
+        addRowBtn.textContent = '+ Agregar ejemplo en esta categoría';
+        addRowBtn.addEventListener('click', async () => {
+          const maxPos = catItems.reduce((m, it) => Math.max(m, it.position || 0), -1);
+          const newItem = {
+            id: uid('itm'),
+            category_id: cat.id,
+            position: maxPos + 1,
+            situation: '',
+            how_to_show: '',
+            refs: []
+          };
+          items.push(newItem);
+          renderAll();
+          await persistItem(newItem);
+        });
+        section.appendChild(addRowBtn);
+
+        docContainer.appendChild(section);
+      });
+    }
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    // ==================== EXPORTAR: MARKDOWN (.md) Y PDF ====================
+    function generateMarkdown() {
+      const title = CFG.APP_TITLE || 'Mapa de Situaciones y Referencias';
+      const ordered = getOrderedCategories();
+      const today = new Date().toLocaleDateString('es-AR', { year: 'numeric', month: 'long', day: 'numeric' });
+      const lines = [];
+
+      lines.push(`# ${title}`);
+      lines.push('');
+      lines.push(`> Exportado el ${today} · ${categories.length} categorías · ${items.length} ejemplos`);
+      lines.push('');
+
+      if (ordered.length > 0) {
+        lines.push('## Índice');
+        ordered.forEach((cat, idx) => {
+          lines.push(`${idx + 1}. ${cat.title || 'Sin título'} (${getItemsForCategory(cat.id).length})`);
+        });
+        lines.push('');
+        lines.push('---');
+        lines.push('');
+      }
+
+      ordered.forEach((cat, idx) => {
+        lines.push(`## ${idx + 1}. ${cat.title || 'Sin título'}`);
+        const { incoming, outgoing } = getCategoryConnections(cat.id);
+        if (incoming.length > 0) {
+          lines.push(`*Viene de:* ${incoming.map(c => c.title).join(', ')}  `);
+        }
+        if (outgoing.length > 0) {
+          lines.push(`*Conecta con:* ${outgoing.map(c => c.title).join(', ')}  `);
+        }
+        lines.push('');
+
+        const catItems = getItemsForCategory(cat.id);
+        if (catItems.length === 0) {
+          lines.push('_Sin ejemplos cargados todavía._');
+          lines.push('');
+        } else {
+          catItems.forEach((item, iIdx) => {
+            lines.push(`### Ejemplo ${iIdx + 1}`);
+            lines.push(`- **Situación:** ${(item.situation || '—').replace(/\n/g, '  \n  ')}`);
+            lines.push(`- **Cómo mostrarlo:** ${(item.how_to_show || '—').replace(/\n/g, '  \n  ')}`);
+
+            const refs = Array.isArray(item.refs) ? item.refs : [];
+            if (refs.length > 0) {
+              lines.push('- **Referencias:**');
+              refs.forEach(ref => {
+                if (ref.type === 'link') {
+                  const plat = detectPlatform(ref.url);
+                  const lbl = ref.label || plat.name;
+                  lines.push(`  - [${lbl} (${plat.name})](${ref.url})`);
+                } else if (ref.type === 'photo') {
+                  const url = resolvePhotoSrc(ref);
+                  const lbl = ref.label || 'Foto de referencia';
+                  if (url && /^https?:\/\//i.test(url)) {
+                    lines.push(`  - Imagen: [${lbl}](${url})`);
+                  } else {
+                    lines.push(`  - Imagen adjunta: ${lbl}`);
+                  }
+                }
+              });
+            }
+            lines.push('');
+          });
+        }
+      });
+
+      return lines.join('\n');
+    }
+
+    function exportToMarkdownFile() {
+      const md = generateMarkdown();
+      const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `mapa-referencias-${new Date().toISOString().slice(0, 10)}.md`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+      showToast('Archivo Markdown (.md) descargado');
+    }
+
+    async function copyMarkdownToClipboard() {
+      const md = generateMarkdown();
+      try {
+        await navigator.clipboard.writeText(md);
+        showToast('Markdown copiado al portapapeles');
+      } catch (e) {
+        exportToMarkdownFile();
+      }
+    }
+
+    function exportToPdf() {
+      // Aseguramos que la vista documento esté renderizada antes de imprimir/guardar PDF
+      renderDocView();
+      setTimeout(() => {
+        window.print();
+      }, 120);
+    }
+
+    function exportToJsonBackup() {
+      const payload = { exportedAt: new Date().toISOString(), boardId: BOARD_ID, categories, edges, items };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `mapa-referencias-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+      showToast('Respaldo JSON descargado');
+    }
+
     function renderAll() {
+      const totalRefs = items.reduce((acc, i) => acc + (i.refs ? i.refs.length : 0), 0);
+      statsText.textContent = `${categories.length} categorías · ${items.length} ejemplos · ${totalRefs} refs`;
+
+      if (viewMode === 'doc') {
+        renderDocView();
+        return;
+      }
+
       nodesLayer.innerHTML = '';
       categories.forEach(c => nodesLayer.appendChild(createNodeElement(c)));
       renderNodesHighlight();
@@ -1539,9 +2334,6 @@
 
       const anyCollapsed = categories.some(c => !expandedMap[c.id]);
       btnToggleAll.textContent = anyCollapsed ? 'Desplegar todas' : 'Contraer todas';
-
-      const totalRefs = items.reduce((acc, i) => acc + (i.refs ? i.refs.length : 0), 0);
-      statsText.textContent = `${categories.length} categorías · ${items.length} ejemplos · ${totalRefs} refs`;
 
       requestAnimationFrame(renderEdges);
     }
@@ -1592,14 +2384,33 @@
       renderAll();
     });
 
-    document.getElementById('btnExport').addEventListener('click', () => {
-      const payload = { exportedAt: new Date().toISOString(), boardId: BOARD_ID, categories, edges, items };
-      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = `mapa-referencias-${new Date().toISOString().slice(0, 10)}.json`;
-      a.click();
-      URL.revokeObjectURL(a.href);
+    // Selector de vista Mapa / Documento
+    btnViewMap.addEventListener('click', () => setViewMode('map'));
+    btnViewDoc.addEventListener('click', () => setViewMode('doc'));
+
+    // Menú Exportar
+    btnExportMenu.addEventListener('click', (e) => {
+      e.stopPropagation();
+      exportDropdown.classList.toggle('hidden');
+    });
+    document.addEventListener('click', (e) => {
+      if (!exportMenuWrap.contains(e.target)) exportDropdown.classList.add('hidden');
+    });
+    document.getElementById('btnExportPdf').addEventListener('click', () => {
+      exportDropdown.classList.add('hidden');
+      exportToPdf();
+    });
+    document.getElementById('btnExportMd').addEventListener('click', () => {
+      exportDropdown.classList.add('hidden');
+      exportToMarkdownFile();
+    });
+    document.getElementById('btnCopyMd').addEventListener('click', () => {
+      exportDropdown.classList.add('hidden');
+      copyMarkdownToClipboard();
+    });
+    document.getElementById('btnExportJson').addEventListener('click', () => {
+      exportDropdown.classList.add('hidden');
+      exportToJsonBackup();
     });
 
     photoFileInput.addEventListener('change', (e) => {
@@ -1693,6 +2504,7 @@
     }
 
     async function bootstrap() {
+      applyViewModeUI();
       if (!isSupabaseConfigured) {
         // Modo vista previa local
         authScreen.classList.add('hidden');
