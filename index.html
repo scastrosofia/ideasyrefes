@@ -398,11 +398,12 @@
             style="background: var(--bg); border-color: var(--border); color: var(--fg);" />
         </div>
         <div>
-          <label class="block text-xs mb-1" style="color: var(--muted);">Etiqueta corta (opcional)</label>
+          <label class="block text-xs mb-1" style="color: var(--muted);">Etiqueta corta (opcional — si la dejás vacía se completa con el título)</label>
           <input id="linkLabelInput" type="text" placeholder="Ej: Encuadre cenital / Reel de referencia"
             class="w-full text-xs px-2.5 py-2 rounded-lg border outline-none"
             style="background: var(--bg); border-color: var(--border); color: var(--fg);" />
         </div>
+        <p class="text-[11px]" style="color: var(--muted);">La miniatura (thumbnail) se busca automáticamente al agregar el link.</p>
       </div>
       <div class="flex justify-end gap-2 pt-1">
         <button id="btnCancelLink" class="px-3 py-1.5 rounded-md text-xs border cursor-pointer"
@@ -756,6 +757,7 @@
       items.forEach(it => {
         (it.refs || []).forEach(r => {
           if (r.type === 'photo' && r.storagePath) paths.push(r.storagePath);
+          if (r.type === 'link' && r.thumbPath) paths.push(r.thumbPath);
         });
       });
       return paths;
@@ -764,6 +766,109 @@
     function resolvePhotoSrc(ref) {
       if (ref.storagePath && signedUrlCache.has(ref.storagePath)) return signedUrlCache.get(ref.storagePath);
       return ref.src || '';
+    }
+
+    function resolveLinkThumbSrc(ref) {
+      if (ref.thumbPath && signedUrlCache.has(ref.thumbPath)) return signedUrlCache.get(ref.thumbPath);
+      return ref.thumbUrl || '';
+    }
+
+    function extractClientYouTubeThumb(url) {
+      try {
+        const u = new URL(url);
+        const h = u.hostname.toLowerCase();
+        let id = null;
+        if (h.includes('youtu.be')) id = u.pathname.replace(/^\//, '').split('/')[0];
+        else if (h.includes('youtube.com')) {
+          id = u.searchParams.get('v') || ((/^\/(shorts|embed|live)\/([^/?]+)/.exec(u.pathname) || [])[2]);
+        }
+        return id ? `https://i.ytimg.com/vi/${id}/hqdefault.jpg` : null;
+      } catch { return null; }
+    }
+
+    async function fetchLinkPreview(url) {
+      // 1. Con Supabase: usar la Edge Function link-preview (sin CORS y cachea miniatura en Storage)
+      if (sb) {
+        try {
+          const { data, error } = await sb.functions.invoke('link-preview', {
+            body: { url, boardId: BOARD_ID }
+          });
+          if (!error && data && data.ok) {
+            return {
+              title: data.title || '',
+              thumbUrl: data.thumbnailUrl || null,
+              thumbPath: data.storagePath || null
+            };
+          }
+        } catch (e) {
+          console.warn('Edge Function link-preview falló, usando fallback:', e);
+        }
+      }
+
+      // 2. Fallback cliente (modo local o si la Edge Function no respondió)
+      if (/\.(jpe?g|png|webp|gif)(\?|$)/i.test(url) || url.toLowerCase().includes('i.pinimg.com')) {
+        return { title: '', thumbUrl: url, thumbPath: null };
+      }
+      const ytThumb = extractClientYouTubeThumb(url);
+      if (ytThumb) {
+        return { title: '', thumbUrl: ytThumb, thumbPath: null };
+      }
+      try {
+        const res = await fetch(`https://api.microlink.io/?url=${encodeURIComponent(url)}`);
+        if (res.ok) {
+          const json = await res.json();
+          const d = json && json.data;
+          if (d) {
+            return {
+              title: d.title || '',
+              thumbUrl: (d.image && d.image.url) || (d.logo && d.logo.url) || null,
+              thumbPath: null
+            };
+          }
+        }
+      } catch (e) {}
+      return { title: '', thumbUrl: null, thumbPath: null };
+    }
+
+    async function enrichLinkWithThumbnail(categoryId, itemId, refId, customLabelProvided) {
+      const item = items.find(i => i.id === itemId);
+      const ref = item && (item.refs || []).find(r => r.id === refId);
+      if (!item || !ref) return;
+
+      ref.loadingThumb = true;
+      renderAll();
+      refreshFocusIfOpen();
+
+      const preview = await fetchLinkPreview(ref.url);
+
+      // Re-buscar el ítem/ref por si hubo actualizaciones mientras cargaba
+      const freshItem = items.find(i => i.id === itemId);
+      const freshRef = freshItem && (freshItem.refs || []).find(r => r.id === refId);
+      if (!freshItem || !freshRef) return;
+
+      freshRef.loadingThumb = false;
+      if (preview.thumbPath) {
+        freshRef.thumbPath = preview.thumbPath;
+        await ensureSignedUrls([preview.thumbPath]);
+      }
+      if (preview.thumbUrl) {
+        freshRef.thumbUrl = preview.thumbUrl;
+      }
+      if (!customLabelProvided && preview.title) {
+        freshRef.label = preview.title.slice(0, 72);
+      }
+
+      await persistItem(freshItem);
+      renderAll();
+      if (focusedCategoryId === categoryId) {
+        const cat = categories.find(c => c.id === categoryId);
+        if (cat) renderFocusModal(cat);
+      }
+      if (preview.thumbPath || preview.thumbUrl) {
+        showToast('Miniatura cargada');
+      } else {
+        showToast('Link guardado (este sitio no expone miniatura pública)');
+      }
     }
 
     async function persistCategory(cat) {
@@ -789,10 +894,13 @@
     async function deleteCategoryRemote(catId) {
       if (!sb) { saveLocalFallback(); return; }
       setSyncStatus('saving', 'Eliminando...');
-      // Borrar fotos de Storage asociadas a esta categoría
+      // Borrar fotos y miniaturas de Storage asociadas a esta categoría
       const catItems = items.filter(it => it.category_id === catId);
       const storagePaths = [];
-      catItems.forEach(it => (it.refs || []).forEach(r => { if (r.storagePath) storagePaths.push(r.storagePath); }));
+      catItems.forEach(it => (it.refs || []).forEach(r => {
+        if (r.storagePath) storagePaths.push(r.storagePath);
+        if (r.thumbPath) storagePaths.push(r.thumbPath);
+      }));
       if (storagePaths.length) {
         await sb.storage.from(BUCKET).remove(storagePaths);
       }
@@ -834,6 +942,12 @@
         if (r.type === 'photo' && r.storagePath) {
           return { id: r.id, type: 'photo', storagePath: r.storagePath, label: r.label || '' };
         }
+        if (r.type === 'link') {
+          const out = { id: r.id, type: 'link', url: r.url, label: r.label || '' };
+          if (r.thumbPath) out.thumbPath = r.thumbPath;
+          if (r.thumbUrl) out.thumbUrl = r.thumbUrl;
+          return out;
+        }
         return r;
       });
       const { error } = await sb.from('items').upsert({
@@ -853,7 +967,11 @@
     async function deleteItemRemote(item) {
       if (!sb) { saveLocalFallback(); return; }
       setSyncStatus('saving', 'Guardando...');
-      const paths = (item.refs || []).filter(r => r.storagePath).map(r => r.storagePath);
+      const paths = [];
+      (item.refs || []).forEach(r => {
+        if (r.storagePath) paths.push(r.storagePath);
+        if (r.thumbPath) paths.push(r.thumbPath);
+      });
       if (paths.length) await sb.storage.from(BUCKET).remove(paths);
       const { error } = await sb.from('items').delete().eq('id', item.id);
       if (error) { console.error(error); setSyncStatus('error', 'Error al borrar fila'); }
@@ -911,8 +1029,11 @@
       const item = items.find(i => i.id === itemId);
       if (!item) return;
       item.refs = (item.refs || []).filter(r => r.id !== ref.id);
-      if (sb && ref.storagePath) {
-        await sb.storage.from(BUCKET).remove([ref.storagePath]);
+      const toRemove = [];
+      if (ref.storagePath) toRemove.push(ref.storagePath);
+      if (ref.thumbPath) toRemove.push(ref.thumbPath);
+      if (sb && toRemove.length) {
+        await sb.storage.from(BUCKET).remove(toRemove);
       }
       await persistItem(item);
       renderAll();
@@ -1014,7 +1135,11 @@
           if (idx === -1) items.push(rec);
           else items[idx] = rec;
 
-          const newPaths = rec.refs.filter(r => r.storagePath).map(r => r.storagePath);
+          const newPaths = [];
+          rec.refs.forEach(r => {
+            if (r.storagePath) newPaths.push(r.storagePath);
+            if (r.thumbPath) newPaths.push(r.thumbPath);
+          });
           await ensureSignedUrls(newPaths);
 
           // No interrumpir si estamos escribiendo justo en ese ítem
@@ -1385,41 +1510,9 @@
 
         if (links.length > 0) {
           const list = document.createElement('div');
-          list.className = 'flex flex-wrap gap-1';
+          list.className = 'flex flex-wrap gap-1.5';
           links.forEach(ref => {
-            const plat = detectPlatform(ref.url);
-            const chip = document.createElement('div');
-            chip.className = 'inline-flex items-center gap-1 pl-1.5 pr-1 py-0.5 rounded-full border max-w-full';
-            chip.style.borderColor = 'var(--border)';
-            chip.style.background = 'var(--bg)';
-
-            const dot = document.createElement('span');
-            dot.className = 'text-[10px] font-bold px-1 rounded text-white shrink-0';
-            dot.style.background = plat.color;
-            dot.textContent = plat.icon;
-
-            const a = document.createElement('a');
-            a.href = ref.url;
-            a.target = '_blank';
-            a.rel = 'noopener noreferrer';
-            a.className = 'text-xs hover:underline truncate max-w-[135px]';
-            a.style.color = 'var(--link)';
-            a.textContent = ref.label || plat.name;
-            a.title = ref.url;
-            a.addEventListener('click', ev => ev.stopPropagation());
-
-            const rm = document.createElement('button');
-            rm.className = 'px-0.5 cursor-pointer leading-none';
-            rm.style.color = 'var(--muted)';
-            rm.textContent = '×';
-            rm.title = 'Quitar link';
-            rm.addEventListener('click', (ev) => {
-              ev.stopPropagation();
-              removeRefFromItem(cat.id, item.id, ref);
-            });
-
-            chip.appendChild(dot); chip.appendChild(a); chip.appendChild(rm);
-            list.appendChild(chip);
+            list.appendChild(createLinkCardElement(cat.id, item.id, ref, false));
           });
           tdRefs.appendChild(list);
         }
@@ -2120,41 +2213,9 @@
 
           if (links.length > 0) {
             const linksList = document.createElement('div');
-            linksList.className = 'flex flex-wrap gap-1.5';
+            linksList.className = 'flex flex-wrap gap-2.5';
             links.forEach(ref => {
-              const plat = detectPlatform(ref.url);
-              const chip = document.createElement('div');
-              chip.className = 'inline-flex items-center gap-1.5 pl-1.5 pr-2 py-1 rounded-full border text-xs';
-              chip.style.borderColor = 'var(--border)';
-              chip.style.background = 'var(--bg)';
-
-              const dot = document.createElement('span');
-              dot.className = 'text-[10px] font-bold px-1 rounded text-white shrink-0';
-              dot.style.background = plat.color;
-              dot.textContent = plat.icon;
-
-              const a = document.createElement('a');
-              a.href = ref.url;
-              a.target = '_blank';
-              a.rel = 'noopener noreferrer';
-              a.className = 'hover:underline';
-              a.style.color = 'var(--link)';
-              a.textContent = ref.label || plat.name;
-
-              const urlHint = document.createElement('span');
-              urlHint.className = 'print-only text-[10px]';
-              urlHint.style.color = 'var(--muted)';
-              urlHint.textContent = `(${ref.url})`;
-
-              const rm = document.createElement('button');
-              rm.className = 'no-print cursor-pointer leading-none ml-0.5';
-              rm.style.color = 'var(--muted)';
-              rm.textContent = '×';
-              rm.title = 'Quitar link';
-              rm.addEventListener('click', () => removeRefFromItem(cat.id, item.id, ref));
-
-              chip.appendChild(dot); chip.appendChild(a); chip.appendChild(urlHint); chip.appendChild(rm);
-              linksList.appendChild(chip);
+              linksList.appendChild(createLinkCardElement(cat.id, item.id, ref, true));
             });
             refsBlock.appendChild(linksList);
           }
@@ -2198,6 +2259,145 @@
 
         docContainer.appendChild(section);
       });
+    }
+
+    function createLinkCardElement(catId, itemId, ref, isDocView) {
+      const plat = detectPlatform(ref.url);
+      const thumbSrc = resolveLinkThumbSrc(ref);
+
+      // Si tiene miniatura: tarjeta visual cliqueable con thumbnail + badge de plataforma
+      if (thumbSrc && !ref.loadingThumb) {
+        const card = document.createElement('div');
+        card.className = `relative group/lnk rounded-lg overflow-hidden border shrink-0 flex flex-col ${isDocView ? 'w-40' : 'w-28'}`;
+        card.style.borderColor = 'var(--border)';
+        card.style.background = 'var(--bg)';
+
+        const link = document.createElement('a');
+        link.href = ref.url;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.title = ref.url;
+        link.className = 'block flex-1';
+        link.addEventListener('click', ev => ev.stopPropagation());
+
+        const imgBox = document.createElement('div');
+        imgBox.className = `relative w-full overflow-hidden ${isDocView ? 'h-24' : 'h-16'}`;
+        imgBox.style.background = 'var(--secondary)';
+
+        const img = document.createElement('img');
+        img.src = thumbSrc;
+        img.alt = ref.label || plat.name;
+        img.loading = 'lazy';
+        img.referrerPolicy = 'no-referrer';
+        img.className = 'w-full h-full object-cover hover:scale-[1.03] transition-transform duration-200';
+        img.onerror = () => {
+          img.style.display = 'none';
+          const fallback = document.createElement('div');
+          fallback.className = 'w-full h-full flex items-center justify-center text-xs font-bold text-white';
+          fallback.style.background = plat.color;
+          fallback.textContent = plat.name;
+          imgBox.appendChild(fallback);
+        };
+
+        const badge = document.createElement('span');
+        badge.className = 'absolute top-1 left-1 text-[10px] font-bold px-1.5 py-0.5 rounded text-white shadow-sm';
+        badge.style.background = plat.color;
+        badge.textContent = plat.icon;
+
+        imgBox.appendChild(img);
+        imgBox.appendChild(badge);
+
+        const caption = document.createElement('div');
+        caption.className = 'px-1.5 py-1 space-y-0.5';
+
+        const titleEl = document.createElement('div');
+        titleEl.className = 'text-[11px] font-medium truncate';
+        titleEl.style.color = 'var(--link)';
+        titleEl.textContent = ref.label || plat.name;
+        caption.appendChild(titleEl);
+
+        if (isDocView) {
+          const urlHint = document.createElement('div');
+          urlHint.className = 'print-only text-[9px] break-all';
+          urlHint.style.color = 'var(--muted)';
+          urlHint.textContent = ref.url;
+          caption.appendChild(urlHint);
+        }
+
+        link.appendChild(imgBox);
+        link.appendChild(caption);
+
+        const rm = document.createElement('button');
+        rm.className = 'no-print absolute top-1 right-1 w-4 h-4 rounded-full bg-black/75 text-white text-[10px] leading-none flex items-center justify-center opacity-0 group-hover/lnk:opacity-100 cursor-pointer';
+        rm.textContent = '×';
+        rm.title = 'Quitar link';
+        rm.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          removeRefFromItem(catId, itemId, ref);
+        });
+
+        card.appendChild(link);
+        card.appendChild(rm);
+        return card;
+      }
+
+      // Chip (cargando o sin miniatura disponible)
+      const chip = document.createElement('div');
+      chip.className = 'inline-flex items-center gap-1.5 pl-1.5 pr-1.5 py-1 rounded-full border max-w-full text-xs';
+      chip.style.borderColor = 'var(--border)';
+      chip.style.background = 'var(--bg)';
+
+      const dot = document.createElement('span');
+      dot.className = 'text-[10px] font-bold px-1 rounded text-white shrink-0';
+      dot.style.background = plat.color;
+      dot.textContent = plat.icon;
+
+      const a = document.createElement('a');
+      a.href = ref.url;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.className = `hover:underline truncate ${isDocView ? 'max-w-[240px]' : 'max-w-[130px]'}`;
+      a.style.color = 'var(--link)';
+      a.textContent = ref.loadingThumb ? 'Cargando miniatura...' : (ref.label || plat.name);
+      a.title = ref.url;
+      a.addEventListener('click', ev => ev.stopPropagation());
+
+      chip.appendChild(dot);
+      chip.appendChild(a);
+
+      if (isDocView) {
+        const urlHint = document.createElement('span');
+        urlHint.className = 'print-only text-[10px]';
+        urlHint.style.color = 'var(--muted)';
+        urlHint.textContent = `(${ref.url})`;
+        chip.appendChild(urlHint);
+      }
+
+      if (!ref.loadingThumb) {
+        const retry = document.createElement('button');
+        retry.className = 'no-print px-0.5 cursor-pointer leading-none text-[11px] hover:opacity-75';
+        retry.style.color = 'var(--muted)';
+        retry.textContent = '↻';
+        retry.title = 'Intentar cargar miniatura';
+        retry.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          enrichLinkWithThumbnail(catId, itemId, ref.id, Boolean(ref.label && ref.label !== plat.name));
+        });
+        chip.appendChild(retry);
+      }
+
+      const rm = document.createElement('button');
+      rm.className = 'no-print px-0.5 cursor-pointer leading-none';
+      rm.style.color = 'var(--muted)';
+      rm.textContent = '×';
+      rm.title = 'Quitar link';
+      rm.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        removeRefFromItem(catId, itemId, ref);
+      });
+      chip.appendChild(rm);
+
+      return chip;
     }
 
     function escapeHtml(str) {
@@ -2428,20 +2628,28 @@
       if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
 
       const item = items.find(i => i.id === activeTarget.itemId);
+      const targetCatId = activeTarget.categoryId;
+      const targetItemId = activeTarget.itemId;
       if (item) {
         const label = linkLabelInput.value.trim();
+        const refId = uid('rf');
         item.refs = [...(item.refs || []), {
-          id: uid('rf'),
+          id: refId,
           type: 'link',
           url,
-          label: label || detectPlatform(url).name
+          label: label || detectPlatform(url).name,
+          loadingThumb: true
         }];
         renderAll();
-        if (focusedCategoryId === activeTarget.categoryId) {
-          const cat = categories.find(c => c.id === activeTarget.categoryId);
+        if (focusedCategoryId === targetCatId) {
+          const cat = categories.find(c => c.id === targetCatId);
           if (cat) renderFocusModal(cat);
         }
         await persistItem(item);
+        closeLinkModal();
+        // Buscar miniatura en segundo plano y actualizar en vivo
+        enrichLinkWithThumbnail(targetCatId, targetItemId, refId, Boolean(label));
+        return;
       }
       closeLinkModal();
     });
