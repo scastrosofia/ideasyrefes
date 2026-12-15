@@ -133,6 +133,8 @@
       body {
         background: #ffffff !important;
         color: #111827 !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
       }
       .no-print,
       header,
@@ -140,6 +142,8 @@
       #statusBar,
       #helpBar,
       #viewport,
+      #zoomBar,
+      #rowColorPopover,
       #authScreen,
       #linkModal,
       #lightboxModal,
@@ -175,6 +179,58 @@
         break-after: avoid;
         page-break-after: avoid;
       }
+      #moodboardView {
+        display: none !important;
+      }
+      body.print-moodboard #docView {
+        display: none !important;
+      }
+      body.print-moodboard #moodboardView {
+        display: block !important;
+        overflow: visible !important;
+        background: #ffffff !important;
+      }
+      body.print-moodboard #moodboardContainer {
+        max-width: 100% !important;
+        padding: 0 !important;
+      }
+      body.print-moodboard .mood-tile {
+        break-inside: avoid;
+        page-break-inside: avoid;
+        box-shadow: none !important;
+      }
+    }
+
+    .mood-masonry-sm { column-count: 2; column-gap: 12px; }
+    .mood-masonry-md { column-count: 1; column-gap: 16px; }
+    .mood-masonry-lg { column-count: 1; column-gap: 18px; }
+    @media (min-width: 640px) {
+      .mood-masonry-sm { column-count: 3; }
+      .mood-masonry-md { column-count: 2; }
+      .mood-masonry-lg { column-count: 2; }
+    }
+    @media (min-width: 1024px) {
+      .mood-masonry-sm { column-count: 5; }
+      .mood-masonry-md { column-count: 3; }
+      .mood-masonry-lg { column-count: 2; }
+    }
+    @media (min-width: 1280px) {
+      .mood-masonry-sm { column-count: 6; }
+      .mood-masonry-md { column-count: 4; }
+      .mood-masonry-lg { column-count: 3; }
+    }
+    .mood-tile {
+      break-inside: avoid;
+      page-break-inside: avoid;
+      margin-bottom: 14px;
+    }
+    @keyframes focusPulse {
+      0%   { box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary) 65%, transparent); }
+      50%  { box-shadow: 0 0 0 10px color-mix(in srgb, var(--primary) 20%, transparent); }
+      100% { box-shadow: 0 0 0 0 transparent; }
+    }
+    .pulse-highlight {
+      animation: focusPulse 1.1s ease-out 2;
     }
   </style>
 </head>
@@ -240,7 +296,7 @@
 
       <!-- Controles -->
       <div class="flex flex-wrap items-center gap-1.5">
-        <!-- Selector Mapa / Documento -->
+        <!-- Selector Mapa / Documento / Moodboard -->
         <div class="inline-flex rounded-md border p-0.5 text-xs" style="background: var(--bg); border-color: var(--border);" role="group" aria-label="Cambiar vista">
           <button id="btnViewMap" type="button" class="px-2.5 py-1 rounded font-medium cursor-pointer transition"
             style="background: var(--primary); color: var(--primary-fg);">
@@ -249,6 +305,10 @@
           <button id="btnViewDoc" type="button" class="px-2.5 py-1 rounded font-medium cursor-pointer transition"
             style="background: transparent; color: var(--muted);">
             Documento
+          </button>
+          <button id="btnViewMood" type="button" class="px-2.5 py-1 rounded font-medium cursor-pointer transition"
+            style="background: transparent; color: var(--muted);">
+            Moodboard
           </button>
         </div>
 
@@ -283,7 +343,11 @@
           <div id="exportDropdown" class="hidden absolute right-0 mt-1.5 w-52 rounded-xl border shadow-xl py-1 z-50 text-xs"
             style="background: var(--card); border-color: var(--border);">
             <button id="btnExportPdf" type="button" class="w-full text-left px-3 py-2 hover:opacity-80 cursor-pointer flex items-center justify-between" style="color: var(--fg);">
-              <span>Descargar PDF</span>
+              <span>PDF (Documento)</span>
+              <span class="text-[10px] px-1.5 py-0.5 rounded" style="background: var(--secondary); color: var(--muted);">.pdf</span>
+            </button>
+            <button id="btnExportMoodPdf" type="button" class="w-full text-left px-3 py-2 hover:opacity-80 cursor-pointer flex items-center justify-between" style="color: var(--fg);">
+              <span>PDF (Moodboard)</span>
               <span class="text-[10px] px-1.5 py-0.5 rounded" style="background: var(--secondary); color: var(--muted);">.pdf</span>
             </button>
             <button id="btnExportMd" type="button" class="w-full text-left px-3 py-2 hover:opacity-80 cursor-pointer flex items-center justify-between" style="color: var(--fg);">
@@ -361,22 +425,46 @@
         </div>
       </div>
 
-      <div id="stage" class="relative" style="min-width: 1120px; min-height: 740px; width: 100%; height: 100%;">
-        <svg id="edgesSvg" class="absolute inset-0 w-full h-full pointer-events-none z-0">
-          <defs>
-            <marker id="arrowHead" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-              <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--muted)"></path>
-            </marker>
-          </defs>
-          <g id="edgesGroup"></g>
-        </svg>
-        <div id="nodesLayer" class="relative z-10 w-full h-full"></div>
+      <div id="stageScaler" class="relative" style="width: 1120px; height: 740px;">
+        <div id="stage" class="absolute top-0 left-0" style="width: 1120px; height: 740px; transform-origin: 0 0;">
+          <svg id="edgesSvg" class="absolute inset-0 w-full h-full pointer-events-none z-0">
+            <defs>
+              <marker id="arrowHead" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--muted)"></path>
+              </marker>
+            </defs>
+            <g id="edgesGroup"></g>
+          </svg>
+          <div id="nodesLayer" class="relative z-10 w-full h-full"></div>
+        </div>
       </div>
     </main>
+
+    <!-- Controles flotantes de Zoom y Fit to Screen (solo Vista Mapa) -->
+    <div id="zoomBar" class="no-print fixed bottom-4 left-4 z-30 inline-flex items-center gap-1 px-2 py-1.5 rounded-xl border shadow-lg text-xs select-none"
+      style="background: var(--card); border-color: var(--border); color: var(--fg);">
+      <button id="btnZoomOut" type="button" class="w-6 h-6 rounded-md hover:opacity-80 cursor-pointer flex items-center justify-center font-bold"
+        style="background: var(--secondary);" title="Alejar (Ctrl + rueda)">−</button>
+      <button id="btnZoomReset" type="button" class="px-2 h-6 rounded-md hover:opacity-80 cursor-pointer tabular-nums font-medium min-w-[48px]"
+        title="Restablecer al 100%">100%</button>
+      <button id="btnZoomIn" type="button" class="w-6 h-6 rounded-md hover:opacity-80 cursor-pointer flex items-center justify-center font-bold"
+        style="background: var(--secondary);" title="Acercar (Ctrl + rueda)">+</button>
+      <div class="w-px h-4 mx-0.5" style="background: var(--border);"></div>
+      <button id="btnFitScreen" type="button" class="px-2 h-6 rounded-md hover:opacity-80 cursor-pointer font-medium flex items-center gap-1"
+        style="background: var(--secondary);" title="Ajustar todo el mapa a la pantalla">
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
+        <span>Ajustar</span>
+      </button>
+    </div>
 
     <!-- Vista Documento (organizada por flujo de conexiones + editable + lista para PDF) -->
     <section id="docView" class="hidden flex-1 overflow-y-auto" style="background: var(--bg);">
       <div id="docContainer" class="max-w-4xl mx-auto px-4 sm:px-8 py-6 sm:py-8 space-y-6"></div>
+    </section>
+
+    <!-- Vista Moodboard / Collage automático organizado por categorías -->
+    <section id="moodboardView" class="hidden flex-1 overflow-y-auto" style="background: var(--bg);">
+      <div id="moodboardContainer" class="max-w-7xl mx-auto px-4 sm:px-6 py-5 sm:py-7 space-y-6"></div>
     </section>
   </div>
 
@@ -442,6 +530,44 @@
     </div>
   </div>
 
+  <!-- Popover selector de color de fila -->
+  <div id="rowColorPopover" class="no-print hidden fixed z-50 rounded-xl border p-2.5 shadow-xl space-y-2"
+    style="background: var(--card); border-color: var(--border); width: 214px;">
+    <div class="text-[11px] font-medium" style="color: var(--muted);">Resaltar fila con color</div>
+    <div id="rowColorSwatches" class="flex flex-wrap items-center gap-1.5"></div>
+    <div class="pt-1.5 border-t flex items-center justify-between gap-2 text-[11px]" style="border-color: var(--border); color: var(--muted);">
+      <label class="flex items-center gap-1.5 cursor-pointer">
+        <span>Color libre:</span>
+        <input id="rowCustomColorInput" type="color" value="#eab308" class="w-6 h-5 rounded cursor-pointer border-0 bg-transparent p-0" />
+      </label>
+      <button id="btnClearRowColor" type="button" class="underline cursor-pointer hover:opacity-80">Quitar</button>
+    </div>
+  </div>
+
+  <!-- Modal Visor de Moodboard (foto grande + información vinculada) -->
+  <div id="moodboardModal" class="no-print hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-3 sm:p-6">
+    <div class="rounded-2xl border max-w-5xl w-full max-h-[90vh] flex flex-col md:flex-row overflow-hidden shadow-2xl"
+      style="background: var(--card); border-color: var(--border);">
+      <!-- Panel izquierdo: imagen -->
+      <div class="relative md:w-[58%] bg-black/90 flex items-center justify-center min-h-[240px] max-h-[45vh] md:max-h-[90vh] p-3">
+        <img id="moodModalImg" src="" alt="Referencia" class="max-h-full max-w-full object-contain rounded-lg" />
+        <button id="btnMoodPrev" type="button" class="absolute left-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/60 text-white hover:bg-black/80 cursor-pointer flex items-center justify-center text-sm" title="Anterior (←)">‹</button>
+        <button id="btnMoodNext" type="button" class="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/60 text-white hover:bg-black/80 cursor-pointer flex items-center justify-center text-sm" title="Siguiente (→)">›</button>
+        <div id="moodModalCounter" class="absolute bottom-2 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded-full bg-black/65 text-white text-[11px] tabular-nums"></div>
+      </div>
+      <!-- Panel derecho: información vinculada -->
+      <div class="md:w-[42%] flex flex-col max-h-[45vh] md:max-h-[90vh]">
+        <div class="px-4 py-3 border-b flex items-center justify-between gap-2" style="border-color: var(--border);">
+          <div id="moodModalCatBadge" class="inline-flex items-center gap-1.5 text-xs font-semibold truncate"></div>
+          <button id="btnCloseMoodModal" type="button" class="text-xs px-2 py-1 rounded border cursor-pointer hover:opacity-80"
+            style="border-color: var(--border); color: var(--muted);">Cerrar</button>
+        </div>
+        <div id="moodModalInfo" class="p-4 overflow-y-auto flex-1 space-y-3.5 text-xs"></div>
+        <div id="moodModalFooter" class="px-4 py-3 border-t flex flex-wrap items-center gap-1.5" style="border-color: var(--border); background: var(--bg);"></div>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast flotante -->
   <div id="toast" class="hidden fixed bottom-4 right-4 z-50 px-3.5 py-2 rounded-lg text-xs font-medium shadow-lg border"
     style="background: var(--card); border-color: var(--border); color: var(--fg);"></div>
@@ -452,6 +578,16 @@
     const BOARD_ID = CFG.BOARD_ID || 'equipo-principal';
     const BUCKET = 'referencias';
     const COLORS = ['var(--c1)', 'var(--c2)', 'var(--c3)', 'var(--c4)', 'var(--c5)'];
+    const ROW_COLORS = [
+      { id: '',       name: 'Sin color', dot: 'transparent', bg: '', accent: '' },
+      { id: 'yellow', name: 'Amarillo',  dot: '#eab308',     bg: 'color-mix(in srgb, #eab308 18%, transparent)', accent: '#eab308' },
+      { id: 'green',  name: 'Verde',     dot: '#22c55e',     bg: 'color-mix(in srgb, #22c55e 16%, transparent)', accent: '#22c55e' },
+      { id: 'blue',   name: 'Azul',      dot: '#3b82f6',     bg: 'color-mix(in srgb, #3b82f6 16%, transparent)', accent: '#3b82f6' },
+      { id: 'pink',   name: 'Rosa',      dot: '#ec4899',     bg: 'color-mix(in srgb, #ec4899 16%, transparent)', accent: '#ec4899' },
+      { id: 'orange', name: 'Naranja',   dot: '#f97316',     bg: 'color-mix(in srgb, #f97316 17%, transparent)', accent: '#f97316' },
+      { id: 'purple', name: 'Violeta',   dot: '#a855f7',     bg: 'color-mix(in srgb, #a855f7 16%, transparent)', accent: '#a855f7' },
+      { id: 'red',    name: 'Rojo',      dot: '#ef4444',     bg: 'color-mix(in srgb, #ef4444 16%, transparent)', accent: '#ef4444' }
+    ];
     const LOCAL_STORAGE_KEY = 'mapa_equipo_local_' + BOARD_ID;
     const EXPANDED_STORAGE_KEY = 'mapa_equipo_expanded_' + BOARD_ID;
     const THEME_STORAGE_KEY = 'mapa_equipo_theme';
@@ -485,7 +621,19 @@
     let activeTarget = null; // { categoryId, itemId }
     let focusedCategoryId = null;
     let searchQuery = '';
-    let viewMode = loadViewMode(); // 'map' | 'doc'
+    let viewMode = loadViewMode(); // 'map' | 'doc' | 'moodboard'
+    let moodGroupBy = 'categories'; // 'categories' | 'all'
+    let moodSourceFilter = 'all';   // 'all' | 'photo' | 'link'
+    let moodCatFilter = 'all';      // 'all' | catId
+    let moodOnlyHighlighted = false;
+    let moodDensity = 'md';         // 'sm' | 'md' | 'lg'
+    let currentMoodEntries = [];
+    let currentMoodIndex = -1;
+    let zoom = 1;
+    let stageWidth = 1120;
+    let stageHeight = 740;
+    let activeColorItem = null; // { categoryId, itemId }
+    let pendingFocusColId = null;
 
     // Elementos DOM
     const authScreen = document.getElementById('authScreen');
@@ -507,16 +655,35 @@
     const viewport = document.getElementById('viewport');
     const docView = document.getElementById('docView');
     const docContainer = document.getElementById('docContainer');
+    const moodboardView = document.getElementById('moodboardView');
+    const moodboardContainer = document.getElementById('moodboardContainer');
+    const moodboardModal = document.getElementById('moodboardModal');
+    const moodModalImg = document.getElementById('moodModalImg');
+    const moodModalCounter = document.getElementById('moodModalCounter');
+    const moodModalCatBadge = document.getElementById('moodModalCatBadge');
+    const moodModalInfo = document.getElementById('moodModalInfo');
+    const moodModalFooter = document.getElementById('moodModalFooter');
     const btnViewMap = document.getElementById('btnViewMap');
     const btnViewDoc = document.getElementById('btnViewDoc');
+    const btnViewMood = document.getElementById('btnViewMood');
     const btnExportMenu = document.getElementById('btnExportMenu');
     const exportDropdown = document.getElementById('exportDropdown');
     const exportMenuWrap = document.getElementById('exportMenuWrap');
 
+    const stageScaler = document.getElementById('stageScaler');
     const stage = document.getElementById('stage');
     const nodesLayer = document.getElementById('nodesLayer');
     const edgesGroup = document.getElementById('edgesGroup');
     const edgesSvg = document.getElementById('edgesSvg');
+    const zoomBar = document.getElementById('zoomBar');
+    const btnZoomOut = document.getElementById('btnZoomOut');
+    const btnZoomIn = document.getElementById('btnZoomIn');
+    const btnZoomReset = document.getElementById('btnZoomReset');
+    const btnFitScreen = document.getElementById('btnFitScreen');
+    const rowColorPopover = document.getElementById('rowColorPopover');
+    const rowColorSwatches = document.getElementById('rowColorSwatches');
+    const rowCustomColorInput = document.getElementById('rowCustomColorInput');
+    const btnClearRowColor = document.getElementById('btnClearRowColor');
     const statusBar = document.getElementById('statusBar');
     const statusText = document.getElementById('statusText');
     const btnConnectMode = document.getElementById('btnConnectMode');
@@ -591,33 +758,195 @@
     function loadViewMode() {
       try {
         const v = localStorage.getItem(VIEW_STORAGE_KEY);
-        return v === 'doc' ? 'doc' : 'map';
+        if (v === 'doc' || v === 'moodboard') return v;
+        return 'map';
       } catch (e) { return 'map'; }
     }
 
     function setViewMode(mode) {
-      viewMode = mode === 'doc' ? 'doc' : 'map';
+      viewMode = (mode === 'doc' || mode === 'moodboard') ? mode : 'map';
       try { localStorage.setItem(VIEW_STORAGE_KEY, viewMode); } catch (e) {}
-      if (viewMode === 'doc' && connectMode) setConnectMode(false);
+      if (viewMode !== 'map' && connectMode) setConnectMode(false);
       applyViewModeUI();
       renderAll();
     }
 
     function applyViewModeUI() {
+      const isMap = viewMode === 'map';
       const isDoc = viewMode === 'doc';
-      viewport.classList.toggle('hidden', isDoc);
-      docView.classList.toggle('hidden', !isDoc);
-      btnConnectMode.classList.toggle('hidden', isDoc);
-      btnToggleAll.classList.toggle('hidden', isDoc);
+      const isMood = viewMode === 'moodboard';
 
-      btnViewMap.style.background = isDoc ? 'transparent' : 'var(--primary)';
-      btnViewMap.style.color = isDoc ? 'var(--muted)' : 'var(--primary-fg)';
+      viewport.classList.toggle('hidden', !isMap);
+      docView.classList.toggle('hidden', !isDoc);
+      moodboardView.classList.toggle('hidden', !isMood);
+      zoomBar.classList.toggle('hidden', !isMap);
+      btnConnectMode.classList.toggle('hidden', !isMap);
+      btnToggleAll.classList.toggle('hidden', !isMap);
+
+      btnViewMap.style.background = isMap ? 'var(--primary)' : 'transparent';
+      btnViewMap.style.color = isMap ? 'var(--primary-fg)' : 'var(--muted)';
       btnViewDoc.style.background = isDoc ? 'var(--primary)' : 'transparent';
       btnViewDoc.style.color = isDoc ? 'var(--primary-fg)' : 'var(--muted)';
+      btnViewMood.style.background = isMood ? 'var(--primary)' : 'transparent';
+      btnViewMood.style.color = isMood ? 'var(--primary-fg)' : 'var(--muted)';
 
-      helpTipText.innerHTML = isDoc
-        ? 'Vista Documento: ordenada automáticamente según las conexiones del mapa · Todo es editable y listo para exportar a <strong>PDF</strong> o <strong>Markdown</strong>.'
-        : 'Tip: podés <strong>pegar capturas con Ctrl+V</strong> o arrastrar fotos directo sobre cualquier fila · Clic en <strong>⤢</strong> para editar a pantalla completa.';
+      if (isDoc) {
+        helpTipText.innerHTML = 'Vista Documento: ordenada automáticamente según las conexiones del mapa · Todo es editable y listo para exportar a <strong>PDF</strong> o <strong>Markdown</strong>.';
+      } else if (isMood) {
+        helpTipText.innerHTML = 'Vista Moodboard: collage automático con todas tus fotos y miniaturas · Hacé clic en cualquier imagen para ver su <strong>situación</strong>, <strong>cómo mostrarlo</strong> o saltar directo al mapa.';
+      } else {
+        helpTipText.innerHTML = 'Tip: podés <strong>pegar capturas con Ctrl+V</strong>, resaltar filas con color, agregar columnas y usar <strong>Ctrl + rueda</strong> o <strong>Ajustar</strong> para hacer zoom.';
+      }
+    }
+
+    // ==================== ZOOM Y FIT TO SCREEN ====================
+    function applyZoomTransform() {
+      stage.style.transform = `scale(${zoom})`;
+      stageScaler.style.width = Math.ceil(stageWidth * zoom) + 'px';
+      stageScaler.style.height = Math.ceil(stageHeight * zoom) + 'px';
+      btnZoomReset.textContent = Math.round(zoom * 100) + '%';
+    }
+
+    function setZoom(nextZoom) {
+      zoom = Math.max(0.25, Math.min(1.6, Math.round(nextZoom * 100) / 100));
+      applyZoomTransform();
+    }
+
+    function fitToScreen() {
+      if (categories.length === 0) {
+        setZoom(1);
+        viewport.scrollTo({ left: 0, top: 0, behavior: 'smooth' });
+        return;
+      }
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      categories.forEach(c => {
+        const el = document.getElementById('node-' + c.id);
+        const x = c.x || 0;
+        const y = c.y || 0;
+        const w = el ? el.offsetWidth : 280;
+        const h = el ? el.offsetHeight : 140;
+        minX = Math.min(minX, x);
+        minY = Math.min(minY, y);
+        maxX = Math.max(maxX, x + w);
+        maxY = Math.max(maxY, y + h);
+      });
+      const pad = 48;
+      const contentW = Math.max(200, (maxX - minX) + pad * 2);
+      const contentH = Math.max(200, (maxY - minY) + pad * 2);
+      const vw = viewport.clientWidth || window.innerWidth;
+      const vh = viewport.clientHeight || (window.innerHeight - 120);
+      const targetZoom = Math.min(1, Math.max(0.25, Math.min(vw / contentW, vh / contentH)));
+      setZoom(targetZoom);
+      requestAnimationFrame(() => {
+        const scrollLeft = Math.max(0, (minX - pad) * zoom - Math.max(0, (vw - contentW * zoom) / 2));
+        const scrollTop = Math.max(0, (minY - pad) * zoom - Math.max(0, (vh - contentH * zoom) / 2));
+        viewport.scrollTo({ left: scrollLeft, top: scrollTop, behavior: 'smooth' });
+      });
+    }
+
+    // ==================== COLOR DE FILA Y COLUMNAS EXTRA ====================
+    function getRowColorStyle(colorVal) {
+      if (!colorVal) return { bg: '', accent: '', dot: '' };
+      const preset = ROW_COLORS.find(c => c.id === colorVal);
+      if (preset) return { bg: preset.bg, accent: preset.accent, dot: preset.dot };
+      if (/^#[0-9a-f]{3,8}$/i.test(colorVal)) {
+        return {
+          bg: `color-mix(in srgb, ${colorVal} 18%, transparent)`,
+          accent: colorVal,
+          dot: colorVal
+        };
+      }
+      return { bg: '', accent: '', dot: '' };
+    }
+
+    function getExtraColumns(cat) {
+      return Array.isArray(cat && cat.extra_columns) ? cat.extra_columns : [];
+    }
+
+    function openRowColorPopover(anchorEl, categoryId, itemId) {
+      activeColorItem = { categoryId, itemId };
+      const item = items.find(i => i.id === itemId);
+      const cur = (item && item.row_color) || '';
+      const style = getRowColorStyle(cur);
+      if (style.accent && style.accent.startsWith('#')) {
+        rowCustomColorInput.value = style.accent;
+      }
+
+      rowColorSwatches.innerHTML = '';
+      ROW_COLORS.forEach(c => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.title = c.name;
+        btn.className = 'w-5 h-5 rounded-full border cursor-pointer hover:scale-110 transition flex items-center justify-center text-[10px]';
+        btn.style.borderColor = cur === c.id ? 'var(--fg)' : 'var(--border)';
+        btn.style.background = c.dot === 'transparent' ? 'var(--bg)' : c.dot;
+        if (c.id === '') btn.textContent = '∅';
+        if (cur === c.id) btn.style.outline = '2px solid var(--primary)';
+        btn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          applyRowColor(c.id);
+        });
+        rowColorSwatches.appendChild(btn);
+      });
+
+      rowColorPopover.classList.remove('hidden');
+      const rect = anchorEl.getBoundingClientRect();
+      const popW = 214, popH = 118;
+      let left = Math.min(window.innerWidth - popW - 12, Math.max(12, rect.left - popW + 24));
+      let top = rect.bottom + 6;
+      if (top + popH > window.innerHeight - 12) top = Math.max(12, rect.top - popH - 6);
+      rowColorPopover.style.left = left + 'px';
+      rowColorPopover.style.top = top + 'px';
+    }
+
+    function closeRowColorPopover() {
+      rowColorPopover.classList.add('hidden');
+      activeColorItem = null;
+    }
+
+    async function applyRowColor(colorVal) {
+      if (!activeColorItem) return;
+      const { categoryId, itemId } = activeColorItem;
+      const item = items.find(i => i.id === itemId);
+      closeRowColorPopover();
+      if (!item) return;
+      item.row_color = colorVal || '';
+      renderAll();
+      if (focusedCategoryId === categoryId) {
+        const cat = categories.find(c => c.id === categoryId);
+        if (cat) renderFocusModal(cat);
+      }
+      await persistItem(item);
+    }
+
+    async function addExtraColumnToCategory(cat) {
+      const cols = [...getExtraColumns(cat)];
+      const newCol = { id: uid('col'), name: 'Columna ' + (cols.length + 1) };
+      cols.push(newCol);
+      cat.extra_columns = cols;
+      pendingFocusColId = newCol.id;
+      renderAll();
+      if (focusedCategoryId === cat.id) renderFocusModal(cat);
+      await persistCategory(cat);
+    }
+
+    async function removeExtraColumnFromCategory(cat, colId) {
+      const catItems = getItemsForCategory(cat.id);
+      const hasData = catItems.some(it => it.extra_fields && String(it.extra_fields[colId] || '').trim());
+      if (hasData && !confirm('¿Eliminar esta columna y los textos guardados en ella?')) return;
+
+      cat.extra_columns = getExtraColumns(cat).filter(c => c.id !== colId);
+      const modifiedItems = [];
+      catItems.forEach(it => {
+        if (it.extra_fields && Object.prototype.hasOwnProperty.call(it.extra_fields, colId)) {
+          delete it.extra_fields[colId];
+          modifiedItems.push(it);
+        }
+      });
+      renderAll();
+      if (focusedCategoryId === cat.id) renderFocusModal(cat);
+      await persistCategory(cat);
+      for (const it of modifiedItems) await persistItem(it);
     }
 
     // Ordena categorías de forma lógica siguiendo las flechas (orden topológico) y luego por posición visual
@@ -909,6 +1238,7 @@
         color_index: cat.color_index,
         x: Math.round(cat.x),
         y: Math.round(cat.y),
+        extra_columns: getExtraColumns(cat),
         updated_at: new Date().toISOString()
       });
       if (error) {
@@ -986,6 +1316,8 @@
         situation: item.situation || '',
         how_to_show: item.how_to_show || '',
         refs: cleanRefs,
+        row_color: item.row_color || '',
+        extra_fields: (item.extra_fields && typeof item.extra_fields === 'object') ? item.extra_fields : {},
         updated_at: new Date().toISOString()
       });
       if (error) { console.error(error); setSyncStatus('error', 'Error al guardar fila'); }
@@ -1086,9 +1418,14 @@
         return;
       }
 
-      categories = cRes.data || [];
+      categories = (cRes.data || []).map(c => ({ ...c, extra_columns: Array.isArray(c.extra_columns) ? c.extra_columns : [] }));
       edges = eRes.data || [];
-      items = (iRes.data || []).map(it => ({ ...it, refs: Array.isArray(it.refs) ? it.refs : [] }));
+      items = (iRes.data || []).map(it => ({
+        ...it,
+        refs: Array.isArray(it.refs) ? it.refs : [],
+        row_color: it.row_color || '',
+        extra_fields: (it.extra_fields && typeof it.extra_fields === 'object') ? it.extra_fields : {}
+      }));
 
       // Si es la primera vez del usuario y no tiene preferencias, abrir la 1ra categoría
       if (Object.keys(expandedMap).length === 0 && categories.length > 0) {
@@ -1119,14 +1456,15 @@
             renderAll();
             return;
           }
-          const rec = payload.new;
+          const rec = { ...payload.new, extra_columns: Array.isArray(payload.new.extra_columns) ? payload.new.extra_columns : [] };
           const idx = categories.findIndex(c => c.id === rec.id);
           if (idx === -1) {
             categories.push(rec);
             renderAll();
           } else {
             const prev = categories[idx];
-            const onlyMoved = prev.title === rec.title && prev.color_index === rec.color_index && (prev.x !== rec.x || prev.y !== rec.y);
+            const sameCols = JSON.stringify(prev.extra_columns || []) === JSON.stringify(rec.extra_columns || []);
+            const onlyMoved = prev.title === rec.title && prev.color_index === rec.color_index && sameCols && (prev.x !== rec.x || prev.y !== rec.y);
             categories[idx] = rec;
             if (onlyMoved) {
               const card = document.getElementById('node-' + rec.id);
@@ -1135,8 +1473,9 @@
                 card.style.top = rec.y + 'px';
                 renderEdges();
               }
-            } else if (!isFieldCurrentlyFocused('cat:' + rec.id)) {
+            } else if (!isFieldCurrentlyFocused('cat:' + rec.id) && !(document.activeElement && document.activeElement.dataset && String(document.activeElement.dataset.fieldKey || '').startsWith('col:' + rec.id + ':'))) {
               renderAll();
+              refreshFocusIfOpen();
             }
           }
         })
@@ -1150,6 +1489,7 @@
             else edges[idx] = rec;
           }
           if (viewMode === 'doc') renderDocView();
+          else if (viewMode === 'moodboard') renderMoodboardView();
           else renderEdges();
         })
         .on('postgres_changes', { event: '*', schema: 'public', table: 'items', filter: `board_id=eq.${BOARD_ID}` }, async (payload) => {
@@ -1159,7 +1499,12 @@
             refreshFocusIfOpen();
             return;
           }
-          const rec = { ...payload.new, refs: Array.isArray(payload.new.refs) ? payload.new.refs : [] };
+          const rec = {
+            ...payload.new,
+            refs: Array.isArray(payload.new.refs) ? payload.new.refs : [],
+            row_color: payload.new.row_color || '',
+            extra_fields: (payload.new.extra_fields && typeof payload.new.extra_fields === 'object') ? payload.new.extra_fields : {}
+          };
           const idx = items.findIndex(i => i.id === rec.id);
           if (idx === -1) items.push(rec);
           else items[idx] = rec;
@@ -1172,7 +1517,8 @@
           await ensureSignedUrls(newPaths);
 
           // No interrumpir si estamos escribiendo justo en ese ítem
-          const editingThis = isFieldCurrentlyFocused('sit:' + rec.id) || isFieldCurrentlyFocused('how:' + rec.id);
+          const activeKey = (document.activeElement && document.activeElement.dataset && document.activeElement.dataset.fieldKey) || '';
+          const editingThis = activeKey === 'sit:' + rec.id || activeKey === 'how:' + rec.id || activeKey.startsWith('ext:' + rec.id + ':');
           if (!editingThis) {
             renderAll();
             refreshFocusIfOpen();
@@ -1297,13 +1643,16 @@
         const el = document.getElementById('node-' + c.id);
         const w = el ? el.offsetWidth : 300;
         const h = el ? el.offsetHeight : 140;
-        maxX = Math.max(maxX, c.x + w + 100);
-        maxY = Math.max(maxY, c.y + h + 100);
+        maxX = Math.max(maxX, c.x + w + 120);
+        maxY = Math.max(maxY, c.y + h + 120);
       });
-      stage.style.minWidth = maxX + 'px';
-      stage.style.minHeight = maxY + 'px';
+      stageWidth = maxX;
+      stageHeight = maxY;
+      stage.style.width = maxX + 'px';
+      stage.style.height = maxY + 'px';
       edgesSvg.setAttribute('width', maxX);
       edgesSvg.setAttribute('height', maxY);
+      applyZoomTransform();
     }
 
     function renderEdges() {
@@ -1398,6 +1747,7 @@
     // ==================== TABLA EDITABLE DE CATEGORÍA ====================
     function buildEditableTable(cat, isWide = false) {
       const catItems = getItemsForCategory(cat.id);
+      const extraCols = getExtraColumns(cat);
       const container = document.createElement('div');
       container.className = 'space-y-2.5';
 
@@ -1408,22 +1758,83 @@
       table.className = 'w-full text-xs border-collapse';
 
       const thead = document.createElement('thead');
-      thead.innerHTML = `
-        <tr class="border-b" style="border-color: var(--border); color: var(--muted);">
-          <th class="text-left font-medium py-1.5 px-2 ${isWide ? 'w-[31%]' : 'w-[32%]'}">Ejemplo de situación</th>
-          <th class="text-left font-medium py-1.5 px-2 ${isWide ? 'w-[31%]' : 'w-[32%]'}">Cómo mostrarlo</th>
-          <th class="text-left font-medium py-1.5 px-2">Fotos y links (Pinterest, IG, etc.)</th>
-          <th class="w-6"></th>
-        </tr>
-      `;
+      const headTr = document.createElement('tr');
+      headTr.className = 'border-b';
+      headTr.style.borderColor = 'var(--border)';
+      headTr.style.color = 'var(--muted)';
+
+      const thSit = document.createElement('th');
+      thSit.className = 'text-left font-medium py-1.5 px-2 min-w-[160px]';
+      thSit.textContent = 'Ejemplo de situación';
+
+      const thHow = document.createElement('th');
+      thHow.className = 'text-left font-medium py-1.5 px-2 min-w-[160px]';
+      thHow.textContent = 'Cómo mostrarlo';
+
+      const thRefs = document.createElement('th');
+      thRefs.className = 'text-left font-medium py-1.5 px-2 min-w-[165px]';
+      thRefs.textContent = 'Fotos y links (Pinterest, IG, etc.)';
+
+      headTr.appendChild(thSit);
+      headTr.appendChild(thHow);
+      headTr.appendChild(thRefs);
+
+      // Encabezados de columnas personalizadas (editables y eliminables)
+      extraCols.forEach(col => {
+        const th = document.createElement('th');
+        th.className = 'text-left font-medium py-1.5 px-2 min-w-[140px] group/col';
+        const wrap = document.createElement('div');
+        wrap.className = 'flex items-center gap-1';
+
+        const inp = document.createElement('input');
+        inp.type = 'text';
+        inp.value = col.name || '';
+        inp.placeholder = 'Nombre columna...';
+        inp.dataset.fieldKey = `col:${cat.id}:${col.id}`;
+        inp.className = 'cell-input text-xs font-medium';
+        inp.style.color = 'var(--muted)';
+        inp.addEventListener('input', (e) => {
+          col.name = e.target.value;
+          debounceSave('cat:' + cat.id, () => persistCategory(cat));
+        });
+
+        const delCol = document.createElement('button');
+        delCol.type = 'button';
+        delCol.className = 'opacity-40 group-hover/col:opacity-100 cursor-pointer px-0.5 leading-none hover:opacity-100';
+        delCol.style.color = 'var(--muted)';
+        delCol.title = 'Eliminar columna';
+        delCol.textContent = '×';
+        delCol.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          removeExtraColumnFromCategory(cat, col.id);
+        });
+
+        wrap.appendChild(inp);
+        wrap.appendChild(delCol);
+        th.appendChild(wrap);
+        headTr.appendChild(th);
+
+        if (pendingFocusColId === col.id) {
+          pendingFocusColId = null;
+          setTimeout(() => { inp.focus(); inp.select(); }, 30);
+        }
+      });
+
+      const thAct = document.createElement('th');
+      thAct.className = 'w-12';
+      headTr.appendChild(thAct);
+
+      thead.appendChild(headTr);
       table.appendChild(thead);
 
       const tbody = document.createElement('tbody');
 
       catItems.forEach((item) => {
+        const rowColorStyle = getRowColorStyle(item.row_color);
         const tr = document.createElement('tr');
-        tr.className = 'border-b last:border-b-0 align-top group';
+        tr.className = 'border-b last:border-b-0 align-top group transition-colors';
         tr.style.borderColor = 'var(--border)';
+        if (rowColorStyle.bg) tr.style.background = rowColorStyle.bg;
 
         // Pegar captura con Ctrl+V desde cualquier lugar de la fila
         tr.addEventListener('paste', (ev) => {
@@ -1445,6 +1856,7 @@
         // Col 1: Situación
         const tdSit = document.createElement('td');
         tdSit.className = 'py-2 px-1.5';
+        if (rowColorStyle.accent) tdSit.style.boxShadow = `inset 3px 0 0 ${rowColorStyle.accent}`;
         const taSit = document.createElement('textarea');
         taSit.rows = 2;
         taSit.value = item.situation || '';
@@ -1578,11 +1990,49 @@
         actions.appendChild(btnLink);
         tdRefs.appendChild(actions);
 
-        // Col 4: Borrar fila
+        tr.appendChild(tdSit);
+        tr.appendChild(tdHow);
+        tr.appendChild(tdRefs);
+
+        // Celdas de columnas personalizadas
+        extraCols.forEach(col => {
+          const tdExt = document.createElement('td');
+          tdExt.className = 'py-2 px-1.5';
+          const taExt = document.createElement('textarea');
+          taExt.rows = 2;
+          taExt.value = (item.extra_fields && item.extra_fields[col.id]) || '';
+          taExt.placeholder = 'Escribir...';
+          taExt.dataset.fieldKey = `ext:${item.id}:${col.id}`;
+          taExt.className = 'cell-textarea text-xs p-1';
+          taExt.addEventListener('input', (e) => {
+            if (!item.extra_fields || typeof item.extra_fields !== 'object') item.extra_fields = {};
+            item.extra_fields[col.id] = e.target.value;
+            autoGrow(taExt);
+            requestAnimationFrame(renderEdges);
+            debounceSave('item:' + item.id, () => persistItem(item));
+          });
+          tdExt.appendChild(taExt);
+          setTimeout(() => autoGrow(taExt), 0);
+          tr.appendChild(tdExt);
+        });
+
+        // Col final: Resaltar color + Borrar fila
         const tdDel = document.createElement('td');
-        tdDel.className = 'py-2 px-1 text-right';
+        tdDel.className = 'py-2 px-1 text-right whitespace-nowrap';
+
+        const btnRowColor = document.createElement('button');
+        btnRowColor.type = 'button';
+        btnRowColor.className = `inline-flex items-center justify-center w-4 h-4 rounded-full border align-middle mr-1 cursor-pointer transition ${rowColorStyle.dot ? 'opacity-100' : 'opacity-45 group-hover:opacity-100'}`;
+        btnRowColor.style.borderColor = rowColorStyle.accent || 'var(--muted)';
+        btnRowColor.style.background = rowColorStyle.dot || 'transparent';
+        btnRowColor.title = 'Resaltar fila con color';
+        btnRowColor.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          openRowColorPopover(btnRowColor, cat.id, item.id);
+        });
+
         const btnDel = document.createElement('button');
-        btnDel.className = 'opacity-40 group-hover:opacity-100 text-xs cursor-pointer px-1';
+        btnDel.className = 'opacity-40 group-hover:opacity-100 text-xs cursor-pointer px-1 align-middle';
         btnDel.style.color = 'var(--muted)';
         btnDel.title = 'Borrar fila';
         btnDel.textContent = '×';
@@ -1593,9 +2043,10 @@
           if (focusedCategoryId === cat.id) renderFocusModal(cat);
           await deleteItemRemote(item);
         });
+        tdDel.appendChild(btnRowColor);
         tdDel.appendChild(btnDel);
 
-        tr.appendChild(tdSit); tr.appendChild(tdHow); tr.appendChild(tdRefs); tr.appendChild(tdDel);
+        tr.appendChild(tdDel);
         tbody.appendChild(tr);
       });
 
@@ -1605,7 +2056,10 @@
 
       // Footer
       const footer = document.createElement('div');
-      footer.className = 'flex items-center justify-between pt-1 gap-2';
+      footer.className = 'flex flex-wrap items-center justify-between pt-1 gap-2';
+
+      const leftBtns = document.createElement('div');
+      leftBtns.className = 'flex items-center gap-1.5';
 
       const btnAddRow = document.createElement('button');
       btnAddRow.className = 'text-xs px-2.5 py-1 rounded border hover:opacity-90 cursor-pointer';
@@ -1621,13 +2075,31 @@
           position: maxPos + 1,
           situation: '',
           how_to_show: '',
-          refs: []
+          refs: [],
+          row_color: '',
+          extra_fields: {}
         };
         items.push(newItem);
         renderAll();
         if (focusedCategoryId === cat.id) renderFocusModal(cat);
         await persistItem(newItem);
       });
+
+      const btnAddCol = document.createElement('button');
+      btnAddCol.type = 'button';
+      btnAddCol.className = 'text-xs px-2.5 py-1 rounded border hover:opacity-90 cursor-pointer';
+      btnAddCol.style.borderColor = 'var(--border)';
+      btnAddCol.style.background = 'var(--card)';
+      btnAddCol.style.color = 'var(--muted)';
+      btnAddCol.textContent = '+ Columna';
+      btnAddCol.title = 'Agregar una columna editable a esta categoría';
+      btnAddCol.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        addExtraColumnToCategory(cat);
+      });
+
+      leftBtns.appendChild(btnAddRow);
+      leftBtns.appendChild(btnAddCol);
 
       const color = COLORS[(cat.color_index || 0) % COLORS.length];
       const colorBtn = document.createElement('button');
@@ -1642,7 +2114,7 @@
         await persistCategory(cat);
       });
 
-      footer.appendChild(btnAddRow);
+      footer.appendChild(leftBtns);
       footer.appendChild(colorBtn);
       container.appendChild(footer);
 
@@ -1657,6 +2129,7 @@
       return getItemsForCategory(cat.id).some(it =>
         (it.situation || '').toLowerCase().includes(q) ||
         (it.how_to_show || '').toLowerCase().includes(q) ||
+        Object.values(it.extra_fields || {}).some(v => String(v || '').toLowerCase().includes(q)) ||
         (it.refs || []).some(r => (r.label || '').toLowerCase().includes(q) || (r.url || '').toLowerCase().includes(q))
       );
     }
@@ -1671,9 +2144,11 @@
       card.id = 'node-' + cat.id;
       card.dataset.id = cat.id;
       card.className = 'node-card absolute rounded-xl border shadow-sm' + (matchesSearch(cat) ? '' : ' dimmed');
+      const extraColsCount = getExtraColumns(cat).length;
+      const expandedWidth = Math.min(940, 610 + extraColsCount * 165);
       card.style.left = (cat.x || 40) + 'px';
       card.style.top = (cat.y || 40) + 'px';
-      card.style.width = expanded ? '610px' : '275px';
+      card.style.width = expanded ? (expandedWidth + 'px') : '275px';
       card.style.zIndex = '10';
 
       const header = document.createElement('div');
@@ -1770,9 +2245,9 @@
         moved = false;
 
         const onMove = (me) => {
-          const dx = me.clientX - sx;
-          const dy = me.clientY - sy;
-          if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
+          const dx = (me.clientX - sx) / zoom;
+          const dy = (me.clientY - sy) / zoom;
+          if (Math.abs(me.clientX - sx) > 4 || Math.abs(me.clientY - sy) > 4) {
             moved = true;
             card.classList.add('dragging');
             cat.x = Math.max(12, ox + dx);
@@ -2021,6 +2496,16 @@
           await deleteCategoryRemote(catId);
         });
 
+        const btnAddColDoc = document.createElement('button');
+        btnAddColDoc.type = 'button';
+        btnAddColDoc.className = 'text-xs px-2 py-1 rounded border cursor-pointer';
+        btnAddColDoc.style.borderColor = 'var(--border)';
+        btnAddColDoc.style.background = 'var(--card)';
+        btnAddColDoc.style.color = 'var(--muted)';
+        btnAddColDoc.textContent = '+ Columna';
+        btnAddColDoc.addEventListener('click', () => addExtraColumnToCategory(cat));
+
+        headRight.appendChild(btnAddColDoc);
         headRight.appendChild(btnColor);
         headRight.appendChild(btnDelCat);
 
@@ -2051,11 +2536,14 @@
         const itemsWrap = document.createElement('div');
         itemsWrap.className = 'space-y-3';
 
+        const extraCols = getExtraColumns(cat);
         catItems.forEach((item, iIdx) => {
+          const rowColorStyle = getRowColorStyle(item.row_color);
           const card = document.createElement('div');
           card.className = 'doc-item-card rounded-xl border p-4 space-y-3';
-          card.style.background = 'var(--card)';
+          card.style.background = rowColorStyle.bg || 'var(--card)';
           card.style.borderColor = 'var(--border)';
+          if (rowColorStyle.accent) card.style.borderLeft = `4px solid ${rowColorStyle.accent}`;
 
           // Pegar foto con Ctrl+V sobre cualquier parte del ejemplo
           card.addEventListener('paste', (ev) => {
@@ -2079,8 +2567,23 @@
           itemTop.className = 'flex items-center justify-between gap-2';
           itemTop.innerHTML = `<span class="text-xs font-semibold uppercase tracking-wide" style="color: var(--muted);">Ejemplo ${iIdx + 1}</span>`;
 
+          const itemTopActions = document.createElement('div');
+          itemTopActions.className = 'no-print flex items-center gap-2';
+
+          const btnDocColor = document.createElement('button');
+          btnDocColor.type = 'button';
+          btnDocColor.className = 'inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded border cursor-pointer hover:opacity-85';
+          btnDocColor.style.borderColor = rowColorStyle.accent || 'var(--border)';
+          btnDocColor.style.background = 'var(--card)';
+          btnDocColor.style.color = 'var(--muted)';
+          btnDocColor.innerHTML = `<span class="w-2.5 h-2.5 rounded-full border inline-block" style="background:${rowColorStyle.dot || 'transparent'}; border-color:${rowColorStyle.accent || 'var(--muted)'}"></span> Resaltar`;
+          btnDocColor.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            openRowColorPopover(btnDocColor, cat.id, item.id);
+          });
+
           const btnDelItem = document.createElement('button');
-          btnDelItem.className = 'no-print text-xs px-1.5 py-0.5 rounded cursor-pointer hover:opacity-80';
+          btnDelItem.className = 'text-xs px-1.5 py-0.5 rounded cursor-pointer hover:opacity-80';
           btnDelItem.style.color = 'var(--muted)';
           btnDelItem.textContent = '× Borrar';
           btnDelItem.addEventListener('click', async () => {
@@ -2088,7 +2591,9 @@
             renderAll();
             await deleteItemRemote(item);
           });
-          itemTop.appendChild(btnDelItem);
+          itemTopActions.appendChild(btnDocColor);
+          itemTopActions.appendChild(btnDelItem);
+          itemTop.appendChild(itemTopActions);
           card.appendChild(itemTop);
 
           // Grilla 2 columnas: Situación + Cómo mostrarlo
@@ -2147,6 +2652,43 @@
 
           grid.appendChild(colSit);
           grid.appendChild(colHow);
+
+          // Columnas personalizadas en Vista Documento
+          extraCols.forEach(col => {
+            const colExt = document.createElement('div');
+            colExt.className = 'space-y-1';
+            const colHead = document.createElement('div');
+            colHead.className = 'flex items-center justify-between gap-1';
+            colHead.innerHTML = `<div class="text-xs font-semibold" style="color: var(--muted);">${escapeHtml(col.name || 'Columna')}</div>`;
+            colExt.appendChild(colHead);
+
+            const val = (item.extra_fields && item.extra_fields[col.id]) || '';
+            const taExt = document.createElement('textarea');
+            taExt.rows = 2;
+            taExt.value = val;
+            taExt.placeholder = 'Escribir...';
+            taExt.dataset.fieldKey = `ext:${item.id}:${col.id}`;
+            taExt.className = 'no-print cell-textarea text-sm p-1.5 rounded-lg border';
+            taExt.style.borderColor = 'var(--border)';
+            taExt.style.background = 'var(--bg)';
+
+            const printExt = document.createElement('div');
+            printExt.className = 'print-only text-sm whitespace-pre-wrap leading-relaxed';
+            printExt.textContent = val || '—';
+
+            taExt.addEventListener('input', (e) => {
+              if (!item.extra_fields || typeof item.extra_fields !== 'object') item.extra_fields = {};
+              item.extra_fields[col.id] = e.target.value;
+              printExt.textContent = e.target.value || '—';
+              autoGrow(taExt);
+              debounceSave('item:' + item.id, () => persistItem(item));
+            });
+            colExt.appendChild(taExt);
+            colExt.appendChild(printExt);
+            setTimeout(() => autoGrow(taExt), 0);
+            grid.appendChild(colExt);
+          });
+
           card.appendChild(grid);
 
           // Bloque Referencias visuales
@@ -2479,6 +3021,12 @@
             lines.push(`### Ejemplo ${iIdx + 1}`);
             lines.push(`- **Situación:** ${(item.situation || '—').replace(/\n/g, '  \n  ')}`);
             lines.push(`- **Cómo mostrarlo:** ${(item.how_to_show || '—').replace(/\n/g, '  \n  ')}`);
+            getExtraColumns(cat).forEach(col => {
+              const v = (item.extra_fields && item.extra_fields[col.id]) || '';
+              if (v.trim()) {
+                lines.push(`- **${col.name || 'Columna'}:** ${v.replace(/\n/g, '  \n  ')}`);
+              }
+            });
 
             const refs = Array.isArray(item.refs) ? item.refs : [];
             if (refs.length > 0) {
@@ -2528,8 +3076,635 @@
       }
     }
 
+    // ==================== VISTA MOODBOARD / COLLAGE AUTOMÁTICO ====================
+    function collectMoodboardEntries() {
+      const orderedCats = getOrderedCategories();
+      const q = searchQuery.toLowerCase();
+      const list = [];
+
+      orderedCats.forEach((cat, catOrderIdx) => {
+        const catItems = getItemsForCategory(cat.id);
+        catItems.forEach((item, itemIdx) => {
+          if (moodOnlyHighlighted && !item.row_color) return;
+
+          const extraText = Object.values(item.extra_fields || {}).join(' ').toLowerCase();
+          const itemMatchesQuery = !q ||
+            (cat.title || '').toLowerCase().includes(q) ||
+            (item.situation || '').toLowerCase().includes(q) ||
+            (item.how_to_show || '').toLowerCase().includes(q) ||
+            extraText.includes(q);
+
+          const refs = Array.isArray(item.refs) ? item.refs : [];
+          refs.forEach(ref => {
+            if (ref.type === 'photo') {
+              const src = resolvePhotoSrc(ref);
+              if (!src) return;
+              if (moodSourceFilter === 'link') return;
+              const refMatch = itemMatchesQuery || (ref.label || '').toLowerCase().includes(q);
+              if (!refMatch) return;
+              list.push({
+                key: item.id + ':' + ref.id,
+                kind: 'photo',
+                src,
+                label: ref.label || 'Foto',
+                url: null,
+                platform: null,
+                cat,
+                catOrderIdx,
+                item,
+                itemIdx,
+                ref
+              });
+            } else if (ref.type === 'link') {
+              const thumb = resolveLinkThumbSrc(ref);
+              if (!thumb) return;
+              if (moodSourceFilter === 'photo') return;
+              const refMatch = itemMatchesQuery ||
+                (ref.label || '').toLowerCase().includes(q) ||
+                (ref.url || '').toLowerCase().includes(q);
+              if (!refMatch) return;
+              list.push({
+                key: item.id + ':' + ref.id,
+                kind: 'link',
+                src: thumb,
+                label: ref.label || detectPlatform(ref.url).name,
+                url: ref.url,
+                platform: detectPlatform(ref.url),
+                cat,
+                catOrderIdx,
+                item,
+                itemIdx,
+                ref
+              });
+            }
+          });
+        });
+      });
+
+      return list;
+    }
+
+    function createMoodTileElement(entry, globalIndex, showCategoryPill) {
+      const catColor = COLORS[(entry.cat.color_index || 0) % COLORS.length];
+      const rowStyle = getRowColorStyle(entry.item.row_color);
+
+      const tile = document.createElement('div');
+      tile.className = 'mood-tile rounded-xl border overflow-hidden cursor-pointer group transition-transform hover:-translate-y-0.5 shadow-sm hover:shadow-md';
+      tile.style.background = rowStyle.bg || 'var(--card)';
+      tile.style.borderColor = 'var(--border)';
+      if (rowStyle.accent) tile.style.borderBottom = `3px solid ${rowStyle.accent}`;
+
+      tile.addEventListener('click', () => openMoodboardDetail(globalIndex));
+
+      // Imagen full-width manteniendo proporción original (collage tipo Pinterest)
+      const imgWrap = document.createElement('div');
+      imgWrap.className = 'relative overflow-hidden';
+      imgWrap.style.background = 'var(--secondary)';
+
+      const img = document.createElement('img');
+      img.src = entry.src;
+      img.alt = entry.label;
+      img.loading = 'lazy';
+      img.referrerPolicy = 'no-referrer';
+      img.className = 'w-full h-auto block object-cover group-hover:scale-[1.02] transition-transform duration-300';
+      imgWrap.appendChild(img);
+
+      // Pill de categoría arriba a la izquierda (en modo collage general)
+      if (showCategoryPill) {
+        const catPill = document.createElement('span');
+        catPill.className = 'absolute top-2 left-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-black/70 text-white backdrop-blur-sm max-w-[78%] truncate';
+        catPill.innerHTML = `<span class="w-2 h-2 rounded-full shrink-0" style="background:${catColor}"></span><span class="truncate">${escapeHtml(entry.cat.title || 'Sin título')}</span>`;
+        imgWrap.appendChild(catPill);
+      }
+
+      // Badge de plataforma si viene de link (Pinterest/Instagram/etc.)
+      if (entry.kind === 'link' && entry.platform) {
+        const pBadge = document.createElement('span');
+        pBadge.className = 'absolute top-2 right-2 text-[10px] font-bold px-1.5 py-0.5 rounded text-white shadow';
+        pBadge.style.background = entry.platform.color;
+        pBadge.textContent = entry.platform.icon;
+        imgWrap.appendChild(pBadge);
+      }
+
+      // Indicador de fila resaltada
+      if (rowStyle.accent) {
+        const hlDot = document.createElement('span');
+        hlDot.className = 'absolute bottom-2 right-2 w-3 h-3 rounded-full border-2 border-white shadow';
+        hlDot.style.background = rowStyle.accent;
+        hlDot.title = 'Fila resaltada';
+        imgWrap.appendChild(hlDot);
+      }
+
+      tile.appendChild(imgWrap);
+
+      // Pie con resumen de la información vinculada
+      const info = document.createElement('div');
+      info.className = 'p-2.5 space-y-1';
+
+      const sitText = (entry.item.situation || '').trim();
+      const howText = (entry.item.how_to_show || '').trim();
+
+      if (sitText) {
+        const p = document.createElement('p');
+        p.className = 'text-xs font-medium leading-snug line-clamp-2';
+        p.style.color = 'var(--fg)';
+        p.textContent = sitText;
+        info.appendChild(p);
+      } else {
+        const p = document.createElement('p');
+        p.className = 'text-xs font-medium truncate';
+        p.style.color = 'var(--fg)';
+        p.textContent = entry.label;
+        info.appendChild(p);
+      }
+
+      if (howText) {
+        const sub = document.createElement('p');
+        sub.className = 'text-[11px] leading-snug line-clamp-2';
+        sub.style.color = 'var(--muted)';
+        sub.textContent = 'Cómo mostrarlo: ' + howText;
+        info.appendChild(sub);
+      }
+
+      const metaRow = document.createElement('div');
+      metaRow.className = 'pt-1 flex items-center justify-between gap-2 text-[11px]';
+      metaRow.style.color = 'var(--muted)';
+      metaRow.innerHTML = `<span class="truncate">${escapeHtml(entry.label)}</span><span class="no-print shrink-0 font-medium" style="color: var(--link);">Ver info ↗</span>`;
+      info.appendChild(metaRow);
+
+      tile.appendChild(info);
+      return tile;
+    }
+
+    function renderMoodboardView() {
+      moodboardContainer.innerHTML = '';
+
+      const allEntries = collectMoodboardEntries();
+      const filteredEntries = moodCatFilter === 'all'
+        ? allEntries
+        : allEntries.filter(e => e.cat.id === moodCatFilter);
+
+      currentMoodEntries = filteredEntries;
+
+      // Encabezado + Controles del Moodboard
+      const headerCard = document.createElement('div');
+      headerCard.className = 'rounded-2xl border p-4 sm:p-5 space-y-3.5';
+      headerCard.style.background = 'var(--card)';
+      headerCard.style.borderColor = 'var(--border)';
+
+      const topRow = document.createElement('div');
+      topRow.className = 'flex flex-wrap items-center justify-between gap-3';
+      topRow.innerHTML = `
+        <div class="space-y-0.5">
+          <h1 class="text-lg sm:text-xl font-bold tracking-tight">Moodboard · ${escapeHtml(CFG.APP_TITLE || 'Referencias')}</h1>
+          <p class="text-xs" style="color: var(--muted);">${filteredEntries.length} imágenes visuales organizadas y vinculadas a su situación y ejecución</p>
+        </div>
+      `;
+
+      const controls = document.createElement('div');
+      controls.className = 'no-print flex flex-wrap items-center gap-2 text-xs';
+
+      // Agrupar: Por categorías / Collage general
+      const grpSwitch = document.createElement('div');
+      grpSwitch.className = 'inline-flex rounded-lg border p-0.5';
+      grpSwitch.style.background = 'var(--bg)';
+      grpSwitch.style.borderColor = 'var(--border)';
+      [
+        { id: 'categories', label: 'Por categorías' },
+        { id: 'all', label: 'Collage general' }
+      ].forEach(opt => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'px-2.5 py-1 rounded-md font-medium cursor-pointer transition';
+        b.style.background = moodGroupBy === opt.id ? 'var(--primary)' : 'transparent';
+        b.style.color = moodGroupBy === opt.id ? 'var(--primary-fg)' : 'var(--muted)';
+        b.textContent = opt.label;
+        b.addEventListener('click', () => { moodGroupBy = opt.id; renderMoodboardView(); });
+        grpSwitch.appendChild(b);
+      });
+      controls.appendChild(grpSwitch);
+
+      // Origen: Todo / Fotos / Links
+      const srcSwitch = document.createElement('div');
+      srcSwitch.className = 'inline-flex rounded-lg border p-0.5';
+      srcSwitch.style.background = 'var(--bg)';
+      srcSwitch.style.borderColor = 'var(--border)';
+      [
+        { id: 'all', label: 'Todo' },
+        { id: 'photo', label: 'Fotos' },
+        { id: 'link', label: 'Links' }
+      ].forEach(opt => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'px-2 py-1 rounded-md cursor-pointer transition';
+        b.style.background = moodSourceFilter === opt.id ? 'var(--secondary)' : 'transparent';
+        b.style.color = moodSourceFilter === opt.id ? 'var(--fg)' : 'var(--muted)';
+        b.textContent = opt.label;
+        b.addEventListener('click', () => { moodSourceFilter = opt.id; renderMoodboardView(); });
+        srcSwitch.appendChild(b);
+      });
+      controls.appendChild(srcSwitch);
+
+      // Solo filas resaltadas
+      const btnHl = document.createElement('button');
+      btnHl.type = 'button';
+      btnHl.className = 'px-2.5 py-1.5 rounded-lg border cursor-pointer font-medium transition';
+      btnHl.style.borderColor = moodOnlyHighlighted ? 'var(--primary)' : 'var(--border)';
+      btnHl.style.background = moodOnlyHighlighted ? 'var(--accent)' : 'var(--bg)';
+      btnHl.style.color = 'var(--fg)';
+      btnHl.textContent = '★ Resaltadas';
+      btnHl.title = 'Mostrar solo imágenes de filas resaltadas con color';
+      btnHl.addEventListener('click', () => { moodOnlyHighlighted = !moodOnlyHighlighted; renderMoodboardView(); });
+      controls.appendChild(btnHl);
+
+      // Densidad collage
+      const densSwitch = document.createElement('div');
+      densSwitch.className = 'inline-flex rounded-lg border p-0.5';
+      densSwitch.style.background = 'var(--bg)';
+      densSwitch.style.borderColor = 'var(--border)';
+      [
+        { id: 'sm', label: 'S' },
+        { id: 'md', label: 'M' },
+        { id: 'lg', label: 'L' }
+      ].forEach(opt => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'w-6 py-1 rounded-md cursor-pointer font-medium';
+        b.style.background = moodDensity === opt.id ? 'var(--secondary)' : 'transparent';
+        b.style.color = moodDensity === opt.id ? 'var(--fg)' : 'var(--muted)';
+        b.title = opt.id === 'sm' ? 'Collage compacto' : (opt.id === 'md' ? 'Tamaño medio' : 'Tamaño grande');
+        b.textContent = opt.label;
+        b.addEventListener('click', () => { moodDensity = opt.id; renderMoodboardView(); });
+        densSwitch.appendChild(b);
+      });
+      controls.appendChild(densSwitch);
+
+      // Botón PDF Moodboard
+      const btnMoodPdf = document.createElement('button');
+      btnMoodPdf.type = 'button';
+      btnMoodPdf.className = 'px-2.5 py-1.5 rounded-lg font-medium cursor-pointer hover:opacity-90';
+      btnMoodPdf.style.background = 'var(--primary)';
+      btnMoodPdf.style.color = 'var(--primary-fg)';
+      btnMoodPdf.textContent = 'PDF Moodboard';
+      btnMoodPdf.addEventListener('click', exportMoodboardToPdf);
+      controls.appendChild(btnMoodPdf);
+
+      topRow.appendChild(controls);
+      headerCard.appendChild(topRow);
+
+      // Filtro rápido por categoría (pills)
+      const orderedCats = getOrderedCategories();
+      if (orderedCats.length > 0) {
+        const catPills = document.createElement('div');
+        catPills.className = 'no-print flex items-center gap-1.5 overflow-x-auto pb-0.5 pt-2 border-t';
+        catPills.style.borderColor = 'var(--border)';
+
+        const allPill = document.createElement('button');
+        allPill.type = 'button';
+        allPill.className = 'px-2.5 py-1 rounded-full text-xs border whitespace-nowrap cursor-pointer font-medium';
+        allPill.style.borderColor = moodCatFilter === 'all' ? 'var(--primary)' : 'var(--border)';
+        allPill.style.background = moodCatFilter === 'all' ? 'var(--primary)' : 'var(--bg)';
+        allPill.style.color = moodCatFilter === 'all' ? 'var(--primary-fg)' : 'var(--fg)';
+        allPill.textContent = `Todas (${allEntries.length})`;
+        allPill.addEventListener('click', () => { moodCatFilter = 'all'; renderMoodboardView(); });
+        catPills.appendChild(allPill);
+
+        orderedCats.forEach(cat => {
+          const count = allEntries.filter(e => e.cat.id === cat.id).length;
+          const color = COLORS[(cat.color_index || 0) % COLORS.length];
+          const active = moodCatFilter === cat.id;
+          const p = document.createElement('button');
+          p.type = 'button';
+          p.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs border whitespace-nowrap cursor-pointer';
+          p.style.borderColor = active ? color : 'var(--border)';
+          p.style.background = active ? `color-mix(in srgb, ${color} 18%, var(--bg))` : 'var(--bg)';
+          p.style.color = 'var(--fg)';
+          p.innerHTML = `<span class="w-2 h-2 rounded-full shrink-0" style="background:${color}"></span><span>${escapeHtml(cat.title || 'Sin título')}</span><span style="color:var(--muted)">(${count})</span>`;
+          p.addEventListener('click', () => { moodCatFilter = active ? 'all' : cat.id; renderMoodboardView(); });
+          catPills.appendChild(p);
+        });
+
+        headerCard.appendChild(catPills);
+      }
+
+      moodboardContainer.appendChild(headerCard);
+
+      // Estado vacío del moodboard
+      if (filteredEntries.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'rounded-2xl border p-10 text-center space-y-3';
+        empty.style.background = 'var(--card)';
+        empty.style.borderColor = 'var(--border)';
+        empty.innerHTML = `
+          <div class="text-3xl">🖼️</div>
+          <h2 class="text-sm font-semibold">Todavía no hay fotos que mostrar acá</h2>
+          <p class="text-xs max-w-md mx-auto" style="color: var(--muted);">
+            Subí fotos (o pegá capturas con <strong>Ctrl+V</strong>) o agregá links con miniatura en cualquiera de tus categorías y el moodboard se va a armar automáticamente.
+          </p>
+        `;
+        const backBtn = document.createElement('button');
+        backBtn.type = 'button';
+        backBtn.className = 'no-print px-3.5 py-2 rounded-lg text-xs font-medium cursor-pointer';
+        backBtn.style.background = 'var(--primary)';
+        backBtn.style.color = 'var(--primary-fg)';
+        backBtn.textContent = moodCatFilter !== 'all' || moodOnlyHighlighted || moodSourceFilter !== 'all'
+          ? 'Limpiar filtros'
+          : 'Ir al Mapa para sumar fotos';
+        backBtn.addEventListener('click', () => {
+          if (moodCatFilter !== 'all' || moodOnlyHighlighted || moodSourceFilter !== 'all') {
+            moodCatFilter = 'all'; moodOnlyHighlighted = false; moodSourceFilter = 'all';
+            renderMoodboardView();
+          } else {
+            setViewMode('map');
+          }
+        });
+        empty.appendChild(backBtn);
+        moodboardContainer.appendChild(empty);
+        return;
+      }
+
+      const masonryClass = 'mood-masonry-' + moodDensity;
+
+      if (moodGroupBy === 'all') {
+        const wall = document.createElement('div');
+        wall.className = masonryClass;
+        filteredEntries.forEach((entry, idx) => {
+          wall.appendChild(createMoodTileElement(entry, idx, true));
+        });
+        moodboardContainer.appendChild(wall);
+      } else {
+        // Agrupado por categoría en orden lógico del mapa
+        const byCat = new Map();
+        filteredEntries.forEach((entry, globalIndex) => {
+          if (!byCat.has(entry.cat.id)) byCat.set(entry.cat.id, { cat: entry.cat, entries: [] });
+          byCat.get(entry.cat.id).entries.push({ entry, globalIndex });
+        });
+
+        byCat.forEach(({ cat, entries }) => {
+          const color = COLORS[(cat.color_index || 0) % COLORS.length];
+          const sec = document.createElement('section');
+          sec.className = 'space-y-3';
+
+          const secHead = document.createElement('div');
+          secHead.className = 'flex flex-wrap items-center justify-between gap-2 pb-2 border-b-2';
+          secHead.style.borderColor = color;
+
+          const left = document.createElement('div');
+          left.className = 'flex items-center gap-2 min-w-0';
+          left.innerHTML = `
+            <span class="w-3 h-3 rounded-full shrink-0" style="background:${color}"></span>
+            <h2 class="text-base font-bold truncate">${escapeHtml(cat.title || 'Sin título')}</h2>
+            <span class="text-xs px-2 py-0.5 rounded-full tabular-nums" style="background: var(--secondary); color: var(--muted);">${entries.length}</span>
+          `;
+
+          const right = document.createElement('div');
+          right.className = 'no-print flex items-center gap-1.5 text-xs';
+
+          const btnGoMap = document.createElement('button');
+          btnGoMap.type = 'button';
+          btnGoMap.className = 'px-2 py-1 rounded border cursor-pointer hover:opacity-85';
+          btnGoMap.style.borderColor = 'var(--border)';
+          btnGoMap.style.background = 'var(--card)';
+          btnGoMap.style.color = 'var(--muted)';
+          btnGoMap.textContent = 'Ver en Mapa ↗';
+          btnGoMap.addEventListener('click', () => jumpToCategoryInMap(cat.id));
+
+          const btnEditCat = document.createElement('button');
+          btnEditCat.type = 'button';
+          btnEditCat.className = 'px-2 py-1 rounded border cursor-pointer hover:opacity-85';
+          btnEditCat.style.borderColor = 'var(--border)';
+          btnEditCat.style.background = 'var(--card)';
+          btnEditCat.style.color = 'var(--fg)';
+          btnEditCat.textContent = 'Editar tabla ⤢';
+          btnEditCat.addEventListener('click', () => renderFocusModal(cat));
+
+          right.appendChild(btnGoMap);
+          right.appendChild(btnEditCat);
+          secHead.appendChild(left);
+          secHead.appendChild(right);
+          sec.appendChild(secHead);
+
+          const wall = document.createElement('div');
+          wall.className = masonryClass;
+          entries.forEach(({ entry, globalIndex }) => {
+            wall.appendChild(createMoodTileElement(entry, globalIndex, false));
+          });
+          sec.appendChild(wall);
+
+          moodboardContainer.appendChild(sec);
+        });
+      }
+    }
+
+    function openMoodboardDetail(index) {
+      if (index < 0 || index >= currentMoodEntries.length) return;
+      currentMoodIndex = index;
+      const entry = currentMoodEntries[index];
+      const { cat, item } = entry;
+      const catColor = COLORS[(cat.color_index || 0) % COLORS.length];
+      const rowStyle = getRowColorStyle(item.row_color);
+
+      moodModalImg.src = entry.src;
+      moodModalImg.alt = entry.label;
+      moodModalCounter.textContent = `${index + 1} / ${currentMoodEntries.length}`;
+
+      moodModalCatBadge.innerHTML = `
+        <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${catColor}"></span>
+        <span class="truncate">${escapeHtml(cat.title || 'Sin título')}</span>
+        <span class="font-normal" style="color:var(--muted)">· Ejemplo ${entry.itemIdx + 1}</span>
+      `;
+
+      // Construir info vinculada
+      moodModalInfo.innerHTML = '';
+
+      if (rowStyle.accent) {
+        const hlPill = document.createElement('div');
+        hlPill.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium';
+        hlPill.style.background = rowStyle.bg;
+        hlPill.style.border = `1px solid ${rowStyle.accent}`;
+        hlPill.innerHTML = `<span class="w-2 h-2 rounded-full" style="background:${rowStyle.accent}"></span> Fila resaltada`;
+        moodModalInfo.appendChild(hlPill);
+      }
+
+      const addBlock = (label, value) => {
+        const block = document.createElement('div');
+        block.className = 'space-y-1';
+        block.innerHTML = `
+          <div class="text-[11px] font-semibold uppercase tracking-wide" style="color: var(--muted);">${escapeHtml(label)}</div>
+          <div class="text-sm whitespace-pre-wrap leading-relaxed rounded-lg border p-2.5" style="background: var(--bg); border-color: var(--border);">${escapeHtml(value || '—')}</div>
+        `;
+        moodModalInfo.appendChild(block);
+      };
+
+      addBlock('Ejemplo de situación', item.situation);
+      addBlock('Cómo mostrarlo', item.how_to_show);
+
+      getExtraColumns(cat).forEach(col => {
+        const v = (item.extra_fields && item.extra_fields[col.id]) || '';
+        if (v.trim()) addBlock(col.name || 'Columna', v);
+      });
+
+      // Links y fotos hermanas de la misma fila
+      const allRefs = Array.isArray(item.refs) ? item.refs : [];
+      const siblingLinks = allRefs.filter(r => r.type === 'link');
+      const siblingPhotos = allRefs.filter(r => r.type === 'photo' && r.id !== entry.ref.id);
+
+      if (siblingLinks.length > 0) {
+        const linksBox = document.createElement('div');
+        linksBox.className = 'space-y-1.5';
+        linksBox.innerHTML = `<div class="text-[11px] font-semibold uppercase tracking-wide" style="color: var(--muted);">Links de este ejemplo</div>`;
+        const row = document.createElement('div');
+        row.className = 'flex flex-wrap gap-1.5';
+        siblingLinks.forEach(lk => {
+          const p = detectPlatform(lk.url);
+          const a = document.createElement('a');
+          a.href = lk.url;
+          a.target = '_blank';
+          a.rel = 'noopener noreferrer';
+          a.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs hover:opacity-85';
+          a.style.borderColor = 'var(--border)';
+          a.style.background = 'var(--bg)';
+          a.style.color = 'var(--link)';
+          a.innerHTML = `<span class="text-[10px] font-bold px-1 rounded text-white" style="background:${p.color}">${p.icon}</span><span>${escapeHtml(lk.label || p.name)}</span><span>↗</span>`;
+          row.appendChild(a);
+        });
+        linksBox.appendChild(row);
+        moodModalInfo.appendChild(linksBox);
+      }
+
+      if (siblingPhotos.length > 0) {
+        const sibBox = document.createElement('div');
+        sibBox.className = 'space-y-1.5';
+        sibBox.innerHTML = `<div class="text-[11px] font-semibold uppercase tracking-wide" style="color: var(--muted);">Otras fotos de esta fila</div>`;
+        const row = document.createElement('div');
+        row.className = 'flex flex-wrap gap-1.5';
+        siblingPhotos.forEach(ph => {
+          const src = resolvePhotoSrc(ph);
+          const idxMatch = currentMoodEntries.findIndex(e => e.key === item.id + ':' + ph.id);
+          const img = document.createElement('img');
+          img.src = src;
+          img.alt = ph.label || 'Foto';
+          img.className = 'w-14 h-12 rounded-md object-cover border cursor-pointer hover:opacity-85';
+          img.style.borderColor = 'var(--border)';
+          img.addEventListener('click', () => {
+            if (idxMatch !== -1) openMoodboardDetail(idxMatch);
+            else openLightbox(src, ph.label);
+          });
+          row.appendChild(img);
+        });
+        sibBox.appendChild(row);
+        moodModalInfo.appendChild(sibBox);
+      }
+
+      // Botones de acción en el footer del visor
+      moodModalFooter.innerHTML = '';
+
+      const btnMap = document.createElement('button');
+      btnMap.type = 'button';
+      btnMap.className = 'px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer hover:opacity-90';
+      btnMap.style.background = 'var(--primary)';
+      btnMap.style.color = 'var(--primary-fg)';
+      btnMap.textContent = 'Ir en el Mapa ↗';
+      btnMap.addEventListener('click', () => {
+        closeMoodboardDetail();
+        jumpToCategoryInMap(cat.id);
+      });
+
+      const btnDoc = document.createElement('button');
+      btnDoc.type = 'button';
+      btnDoc.className = 'px-2.5 py-1.5 rounded-lg text-xs font-medium border cursor-pointer hover:opacity-90';
+      btnDoc.style.borderColor = 'var(--border)';
+      btnDoc.style.background = 'var(--card)';
+      btnDoc.style.color = 'var(--fg)';
+      btnDoc.textContent = 'Ver en Documento';
+      btnDoc.addEventListener('click', () => {
+        closeMoodboardDetail();
+        jumpToCategoryInDoc(cat.id);
+      });
+
+      const btnEdit = document.createElement('button');
+      btnEdit.type = 'button';
+      btnEdit.className = 'px-2.5 py-1.5 rounded-lg text-xs font-medium border cursor-pointer hover:opacity-90';
+      btnEdit.style.borderColor = 'var(--border)';
+      btnEdit.style.background = 'var(--card)';
+      btnEdit.style.color = 'var(--fg)';
+      btnEdit.textContent = 'Editar tabla ⤢';
+      btnEdit.addEventListener('click', () => {
+        closeMoodboardDetail();
+        renderFocusModal(cat);
+      });
+
+      const openOrig = document.createElement('a');
+      openOrig.href = entry.url || entry.src;
+      openOrig.target = '_blank';
+      openOrig.rel = 'noopener noreferrer';
+      openOrig.className = 'ml-auto px-2.5 py-1.5 rounded-lg text-xs border hover:opacity-90';
+      openOrig.style.borderColor = 'var(--border)';
+      openOrig.style.background = 'var(--card)';
+      openOrig.style.color = 'var(--link)';
+      openOrig.textContent = entry.url ? `Abrir ${entry.platform ? entry.platform.name : 'link'} ↗` : 'Abrir imagen ↗';
+
+      moodModalFooter.appendChild(btnMap);
+      moodModalFooter.appendChild(btnDoc);
+      moodModalFooter.appendChild(btnEdit);
+      moodModalFooter.appendChild(openOrig);
+
+      moodboardModal.classList.remove('hidden');
+    }
+
+    function closeMoodboardDetail() {
+      moodboardModal.classList.add('hidden');
+      currentMoodIndex = -1;
+    }
+
+    function jumpToCategoryInMap(catId) {
+      expandedMap[catId] = true;
+      saveExpandedMap();
+      setViewMode('map');
+      requestAnimationFrame(() => {
+        const el = document.getElementById('node-' + catId);
+        if (!el) return;
+        const cat = categories.find(c => c.id === catId);
+        if (cat) {
+          const left = Math.max(0, (cat.x - 40) * zoom);
+          const top = Math.max(0, (cat.y - 40) * zoom);
+          viewport.scrollTo({ left, top, behavior: 'smooth' });
+        }
+        el.classList.remove('pulse-highlight');
+        void el.offsetWidth;
+        el.classList.add('pulse-highlight');
+      });
+    }
+
+    function jumpToCategoryInDoc(catId) {
+      setViewMode('doc');
+      requestAnimationFrame(() => {
+        const el = document.getElementById('doc-cat-' + catId);
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          el.classList.remove('pulse-highlight');
+          void el.offsetWidth;
+          el.classList.add('pulse-highlight');
+        }
+      });
+    }
+
+    function exportMoodboardToPdf() {
+      renderMoodboardView();
+      document.body.classList.add('print-moodboard');
+      const cleanup = () => {
+        document.body.classList.remove('print-moodboard');
+        window.removeEventListener('afterprint', cleanup);
+      };
+      window.addEventListener('afterprint', cleanup);
+      setTimeout(() => {
+        window.print();
+      }, 150);
+    }
+
     function exportToPdf() {
       // Aseguramos que la vista documento esté renderizada antes de imprimir/guardar PDF
+      document.body.classList.remove('print-moodboard');
       renderDocView();
       setTimeout(() => {
         window.print();
@@ -2553,6 +3728,10 @@
 
       if (viewMode === 'doc') {
         renderDocView();
+        return;
+      }
+      if (viewMode === 'moodboard') {
+        renderMoodboardView();
         return;
       }
 
@@ -2613,9 +3792,52 @@
       renderAll();
     });
 
-    // Selector de vista Mapa / Documento
+    // Selector de vista Mapa / Documento / Moodboard
     btnViewMap.addEventListener('click', () => setViewMode('map'));
     btnViewDoc.addEventListener('click', () => setViewMode('doc'));
+    btnViewMood.addEventListener('click', () => setViewMode('moodboard'));
+
+    // Visor de Moodboard (navegación + teclado)
+    document.getElementById('btnCloseMoodModal').addEventListener('click', closeMoodboardDetail);
+    moodboardModal.addEventListener('click', (e) => { if (e.target === moodboardModal) closeMoodboardDetail(); });
+    document.getElementById('btnMoodPrev').addEventListener('click', () => {
+      if (!currentMoodEntries.length) return;
+      openMoodboardDetail((currentMoodIndex - 1 + currentMoodEntries.length) % currentMoodEntries.length);
+    });
+    document.getElementById('btnMoodNext').addEventListener('click', () => {
+      if (!currentMoodEntries.length) return;
+      openMoodboardDetail((currentMoodIndex + 1) % currentMoodEntries.length);
+    });
+    document.addEventListener('keydown', (e) => {
+      if (moodboardModal.classList.contains('hidden')) return;
+      if (e.key === 'Escape') closeMoodboardDetail();
+      else if (e.key === 'ArrowLeft' && currentMoodEntries.length) {
+        openMoodboardDetail((currentMoodIndex - 1 + currentMoodEntries.length) % currentMoodEntries.length);
+      } else if (e.key === 'ArrowRight' && currentMoodEntries.length) {
+        openMoodboardDetail((currentMoodIndex + 1) % currentMoodEntries.length);
+      }
+    });
+
+    // Controles de Zoom y Fit to Screen
+    btnZoomOut.addEventListener('click', () => setZoom(zoom - 0.15));
+    btnZoomIn.addEventListener('click', () => setZoom(zoom + 0.15));
+    btnZoomReset.addEventListener('click', () => setZoom(1));
+    btnFitScreen.addEventListener('click', fitToScreen);
+    viewport.addEventListener('wheel', (e) => {
+      if (viewMode !== 'map' || (!e.ctrlKey && !e.metaKey)) return;
+      e.preventDefault();
+      const delta = e.deltaY < 0 ? 0.1 : -0.1;
+      setZoom(zoom + delta);
+    }, { passive: false });
+
+    // Popover de color de fila
+    rowCustomColorInput.addEventListener('change', (e) => applyRowColor(e.target.value));
+    btnClearRowColor.addEventListener('click', () => applyRowColor(''));
+    document.addEventListener('click', (e) => {
+      if (!rowColorPopover.classList.contains('hidden') && !rowColorPopover.contains(e.target)) {
+        closeRowColorPopover();
+      }
+    });
 
     // Menú Exportar
     btnExportMenu.addEventListener('click', (e) => {
@@ -2628,6 +3850,10 @@
     document.getElementById('btnExportPdf').addEventListener('click', () => {
       exportDropdown.classList.add('hidden');
       exportToPdf();
+    });
+    document.getElementById('btnExportMoodPdf').addEventListener('click', () => {
+      exportDropdown.classList.add('hidden');
+      exportMoodboardToPdf();
     });
     document.getElementById('btnExportMd').addEventListener('click', () => {
       exportDropdown.classList.add('hidden');
